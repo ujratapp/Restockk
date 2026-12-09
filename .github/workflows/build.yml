@@ -1,7 +1,7 @@
 # Online builds for Restockk.
 #  - Every change saved to GitHub (main): builds the Windows + phone apps and checks them.
 #    Nothing is sent to users. The files can be downloaded from the run's page.
-#  - A tag "v..." (made by Claude when you ask to publish): builds again and publishes
+#  - "Run workflow" with "publish" ticked (Claude does this when you ask to publish): builds and publishes
 #    the update at github.com/{repo}/releases. Every Restockk then offers it.
 # Signing key: the secret SIGNING_BUNDLE (added once with "Set up online builds.bat").
 name: Build Restockk
@@ -12,12 +12,17 @@ on:
     tags: ['v*']
     paths-ignore: ['**.md', '**.sql', '**.bat', '**.pdf']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish this version to everyone'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -120,7 +125,7 @@ jobs:
           retention-days: 14
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     needs: [version, android, windows]
     runs-on: ubuntu-latest
     steps:
@@ -129,6 +134,8 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: Release name
+        run: echo "RELEASE_TAG=v${{ needs.version.outputs.version }}-${{ needs.version.outputs.build }}" >> "$GITHUB_ENV"
       - name: Write version.json
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -138,7 +145,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           version, build, tag = os.environ['VERSION'], int(os.environ['BUILD']), os.environ['TAG']
-          base = 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/releases/download/' + os.environ['GITHUB_REF_NAME'] + '/'
+          base = 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/releases/download/' + os.environ['RELEASE_TAG'] + '/'
           notes, required = '', False
           if os.path.exists('release_notes.txt'):
               lines = open('release_notes.txt', encoding='utf-8').read().strip().splitlines()
@@ -156,4 +163,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --title "Restockk $GITHUB_REF_NAME" --notes-file notes.md --latest
+          gh release create "$RELEASE_TAG" out/* --target "$GITHUB_SHA" --title "Restockk $RELEASE_TAG" --notes-file notes.md --latest
