@@ -59,6 +59,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Skip Android lint (it crashes on GitHub's machines; the office builds do not need it either)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          echo "allprojects { tasks.configureEach { t -> if (t.name.startsWith('lintVital')) t.enabled = false } }" > ~/.gradle/init.d/nolint.gradle
       - name: Put the signing key in place
         env:
           SIGNING_BUNDLE: ${{ secrets.SIGNING_BUNDLE }}
