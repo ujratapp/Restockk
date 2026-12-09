@@ -175,6 +175,7 @@ class _LoginsPageState extends State<LoginsPage> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PublishUpdatePage())),
               icon: const Icon(Icons.cloud_upload_outlined),
               label: const Text('Publish app update'),

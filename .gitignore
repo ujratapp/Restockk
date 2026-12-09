@@ -46,3 +46,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# signing keys never go to GitHub
+android/key.properties
+android/*.jks
+android/*.keystore
+*.jks
+*.keystore

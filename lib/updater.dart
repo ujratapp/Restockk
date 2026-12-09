@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -43,13 +44,7 @@ Future<void> checkForUpdate(BuildContext Function() contextOf) async {
   try {
     final info = await PackageInfo.fromPlatform();
     final mine = int.tryParse(info.buildNumber) ?? 0;
-    final row = await supabase
-        .from('app_versions')
-        .select()
-        .eq('platform', key)
-        .order('build', ascending: false)
-        .limit(1)
-        .maybeSingle();
+    final row = await latestRelease(key);
     if (row == null) return;
     final latest = (row['build'] as num).toInt();
     if (latest <= mine) return;
@@ -280,5 +275,64 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         ],
       ),
     );
+  }
+}
+
+// =========================================================
+// Online builds: GitHub builds new versions and puts them at
+// github.com/ujratapp/Restockk/releases. Each one has a small "version.json".
+// The app takes whichever is newer: that, or the "app_versions" list
+// (which "Publish app update" still fills, as before).
+// =========================================================
+
+const _onlineInfoUrl = 'https://github.com/ujratapp/Restockk/releases/latest/download/version.json';
+
+/// Newest published version for [key] ('android', 'windows'...), or null.
+Future<Map<String, dynamic>?> latestRelease(String key) async {
+  Map<String, dynamic>? best;
+  Object? listError;
+  try {
+    final r = await supabase
+        .from('app_versions')
+        .select()
+        .eq('platform', key)
+        .order('build', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    if (r != null) best = Map<String, dynamic>.from(r);
+  } catch (e) {
+    listError = e;
+  }
+  final online = await _onlineRelease(key);
+  if (online != null &&
+      (best == null || (online['build'] as int) > (best['build'] as num).toInt())) {
+    best = online;
+  }
+  if (best == null && listError != null) throw listError;
+  return best;
+}
+
+Future<Map<String, dynamic>?> _onlineRelease(String key) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final req = await client.getUrl(Uri.parse(_onlineInfoUrl));
+    final res = await req.close().timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) return null;
+    final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
+    final url = (j['files'] as Map?)?[key];
+    final build = j['build'];
+    if (url == null || build is! num) return null;
+    return {
+      'platform': key,
+      'version': '${j['version']}',
+      'build': build.toInt(),
+      'url': '$url',
+      'notes': j['notes'],
+      'required': j['required'] == true,
+    };
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
   }
 }

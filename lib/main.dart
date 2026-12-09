@@ -5,6 +5,7 @@ import 'config.dart';
 import 'home.dart';
 import 'login_page.dart';
 import 'prefs.dart';
+import 'splash.dart';
 import 'updater.dart';
 
 /// Lets the update check show its message on top of any screen.
@@ -37,32 +38,55 @@ class WrapStockApp extends StatelessWidget {
         color: Theme.of(context).colorScheme.surface,
         child: SafeArea(top: false, left: false, right: false, child: child!),
       ),
-      home: StreamBuilder<AuthState>(
-        stream: supabase.auth.onAuthStateChange,
-        builder: (context, _) {
-          final session = supabase.auth.currentSession;
-          return session == null ? const LoginPage() : HomeGate(key: ValueKey(session.user.id));
-        },
-      ),
+      home: const _Start(),
     );
   }
 }
 
 
-// ---------------- look: clean modern (Airbnb style) ----------------
-const kCoral = Color(0xFFFF385C);
-const kInk = Color(0xFF222222);
-const kGrey = Color(0xFF717171);
-const kLine = Color(0xFFEBEBEB);
-const kSoft = Color(0xFFF7F7F7);
+/// Opening screen first (same as DayClose), then login or the app.
+class _Start extends StatefulWidget {
+  const _Start();
+
+  @override
+  State<_Start> createState() => _StartState();
+}
+
+class _StartState extends State<_Start> {
+  bool _splash = true;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_splash) return SplashScreen(onDone: () => setState(() => _splash = false));
+    return StreamBuilder<AuthState>(
+      stream: supabase.auth.onAuthStateChange,
+      builder: (context, _) {
+        final session = supabase.auth.currentSession;
+        return session == null ? const LoginPage() : HomeGate(key: ValueKey(session.user.id));
+      },
+    );
+  }
+}
+
+// ---------------- look: same as DayClose (dark top bar, teal) ----------------
+// "soft sky & sand": calm blue, warm cream background, peach accent (easy on the eyes)
+const kCoral = Color(0xFF2F6FB0); // main colour; name kept so old code still works
+const kTeal = kCoral;
+const kTealLight = Color(0xFFEAF1F8);
+const kBar = Color(0xFF2E5C8A); // top bars
+const kInk = Color(0xFF1F2A37); // text (dark slate, not black)
+const kGrey = Color(0xFF5B6675);
+const kLine = Color(0xFFE2E6EC);
+const kSoft = Color(0xFFF1F4F8);
+const kBg = Color(0xFFF6F3EC);
 
 ThemeData restockkTheme() {
   final base = ColorScheme.fromSeed(seedColor: kCoral, brightness: Brightness.light);
   final cs = base.copyWith(
     primary: kCoral,
     onPrimary: Colors.white,
-    primaryContainer: const Color(0xFFFFE8EC),
-    onPrimaryContainer: const Color(0xFFB0213F),
+    primaryContainer: kTealLight,
+    onPrimaryContainer: const Color(0xFF24507D),
     secondary: kInk,
     onSecondary: Colors.white,
     secondaryContainer: const Color(0xFFF2F2F2),
@@ -83,26 +107,26 @@ ThemeData restockkTheme() {
   return ThemeData(
     useMaterial3: true,
     colorScheme: cs,
-    scaffoldBackgroundColor: Colors.white,
+    scaffoldBackgroundColor: kBg,
     dividerColor: kLine,
     dividerTheme: const DividerThemeData(color: kLine, thickness: 1, space: 1),
     textTheme: Typography.blackMountainView.apply(bodyColor: kInk, displayColor: kInk),
     appBarTheme: const AppBarTheme(
-      backgroundColor: Colors.white,
-      foregroundColor: kInk,
+      backgroundColor: kBar,
+      foregroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0.5,
       shadowColor: kLine,
       centerTitle: false,
-      titleTextStyle: TextStyle(color: kInk, fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+      titleTextStyle: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
     ),
     cardTheme: CardThemeData(
       color: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: kLine)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -132,8 +156,8 @@ ThemeData restockkTheme() {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: kInk,
-        textStyle: const TextStyle(fontWeight: FontWeight.w600, decoration: TextDecoration.underline),
+        foregroundColor: kTeal,
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
     ),
     floatingActionButtonTheme: const FloatingActionButtonThemeData(
@@ -143,10 +167,10 @@ ThemeData restockkTheme() {
     ),
     chipTheme: ChipThemeData(
       backgroundColor: Colors.white,
-      selectedColor: kInk,
-      checkmarkColor: Colors.white,
+      selectedColor: kTealLight,
+      checkmarkColor: kTeal,
       labelStyle: const TextStyle(color: kInk, fontWeight: FontWeight.w500),
-      secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+      secondaryLabelStyle: const TextStyle(color: Color(0xFF24507D), fontWeight: FontWeight.w600),
       side: const BorderSide(color: Color(0xFFDDDDDD)),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -154,10 +178,10 @@ ThemeData restockkTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: kSoft,
+      fillColor: Colors.white,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kLine)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kLine)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kInk, width: 1.5)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kTeal, width: 2)),
       labelStyle: const TextStyle(color: kGrey),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
     ),
@@ -166,7 +190,7 @@ ThemeData restockkTheme() {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shadowColor: kLine,
-      indicatorColor: const Color(0xFFFFE8EC),
+      indicatorColor: kTealLight,
       iconTheme: WidgetStateProperty.resolveWith((s) =>
           IconThemeData(color: s.contains(WidgetState.selected) ? kCoral : kGrey)),
       labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
@@ -176,7 +200,7 @@ ThemeData restockkTheme() {
     ),
     navigationRailTheme: const NavigationRailThemeData(
       backgroundColor: Colors.white,
-      indicatorColor: Color(0xFFFFE8EC),
+      indicatorColor: kTealLight,
       selectedIconTheme: IconThemeData(color: kCoral),
       unselectedIconTheme: IconThemeData(color: kGrey),
       selectedLabelTextStyle: TextStyle(color: kCoral, fontWeight: FontWeight.w700, fontSize: 12),

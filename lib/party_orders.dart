@@ -84,6 +84,7 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
               content: Text('Order #${o['order_no']}: ${_statusText('${o['status']}')}'),
               duration: const Duration(seconds: 5),
             ));
+            BusAlarm.notify(o, _hindiStatus('${o['status']}'));
           }
         }
       }
@@ -119,7 +120,7 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My orders'),
+        title: const Text('मेरे ऑर्डर · My orders'),
         actions: [
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: reload),
           const LogoutButton(),
@@ -154,8 +155,13 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
       child: ExpansionTile(
         leading: Icon(statusIcon(status), color: statusColor(status)),
         title: Text('Order #${o['order_no']}  ·  ${rs(o['total'])}', style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text('${when(o['placed_at'])}  ·  ${_statusText(status)}',
-            style: TextStyle(color: statusColor(status))),
+        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${when(o['placed_at'])}  ·  ${_statusText(status)}', style: TextStyle(color: statusColor(status))),
+          if (const ['placed', 'approved', 'packed', 'dispatched'].contains(status)) ...[
+            const SizedBox(height: 8),
+            _Steps(step: const ['placed', 'approved', 'packed', 'dispatched'].indexOf(status)),
+          ],
+        ]),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -196,6 +202,15 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
                 if (o['bus_arrival'] != null) Text('Reaches: ${when(o['bus_arrival'])}'),
                 if (o['dispatch_note'] != null) Text('${o['dispatch_note']}'),
                 if (o['boxes'] != null) Text('Boxes: ${o['boxes']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (o['bus_arrival'] != null && (DateTime.tryParse('${o['bus_arrival']}')?.isAfter(DateTime.now()) ?? false))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(children: [
+                      const Icon(Icons.alarm, size: 16),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text('बस पहुँचने से 15 मिनट पहले अलार्म बजेगा · Alarm 15 min before the bus')),
+                    ]),
+                  ),
                 if (o['plate_photo'] != null || o['boxes_photo'] != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -220,6 +235,15 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
     );
   }
 
+  String _hindiStatus(String s) => switch (s) {
+        'approved' => 'स्टोर ने ऑर्डर पास कर दिया, पैकिंग हो रही है',
+        'packed' => 'सामान पैक हो गया, बस का इंतज़ार',
+        'dispatched' => 'सामान बस से भेज दिया गया',
+        'rejected' => 'स्टोर ने ऑर्डर मना कर दिया, स्टोर से बात करें',
+        'cancelled' => 'ऑर्डर कैंसल हो गया',
+        _ => _statusText(s),
+      };
+
   String _statusText(String s) => switch (s) {
         'placed' => 'Waiting for store approval',
         'approved' => 'Approved, being packed',
@@ -229,4 +253,38 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
         'cancelled' => 'Cancelled',
         _ => s,
       };
+}
+
+
+/// Placed → Approved → Packed → Sent
+class _Steps extends StatelessWidget {
+  final int step;
+  const _Steps({required this.step});
+
+  @override
+  Widget build(BuildContext context) {
+    const teal = Color(0xFF2F6FB0), line = Color(0xFFE2E6EC), muted = Color(0xFF5B6675);
+    const names = ['Placed', 'Approved', 'Packed', 'Sent'];
+    return Column(children: [
+      Row(children: [
+        for (var k = 0; k < 4; k++) ...[
+          Container(
+            width: 16,
+            height: 16,
+            decoration: BoxDecoration(
+              color: k <= step ? teal : Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: k <= step ? teal : const Color(0xFFCBD5CF), width: 2),
+            ),
+          ),
+          if (k < 3) Expanded(child: Container(height: 3, color: k < step ? teal : line)),
+        ],
+      ]),
+      const SizedBox(height: 4),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        for (var k = 0; k < 4; k++)
+          Text(names[k], style: TextStyle(fontSize: 11, color: k <= step ? const Color(0xFF1F2A37) : muted)),
+      ]),
+    ]);
+  }
 }

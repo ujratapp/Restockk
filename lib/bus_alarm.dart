@@ -44,6 +44,19 @@ class BusAlarm {
     }
   }
 
+  /// phone notification when the store changes an order's status (approved, packed, sent…)
+  static Future<void> notify(Map<String, dynamic> o, String text) async {
+    if (!supported) return;
+    await init();
+    if (!_ready) return;
+    final no = (o['order_no'] as num?)?.toInt() ?? 0;
+    try {
+      await _plugin.show(8000000 + no, 'ऑर्डर नंबर $no', text, _details);
+    } catch (e) {
+      debugPrint('Order notification: $e');
+    }
+  }
+
   static Future<void> sync(List<Map<String, dynamic>> orders) async {
     if (!supported) return;
     await init();

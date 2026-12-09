@@ -221,7 +221,7 @@ $voucherXml
     final doc = await collection(
       type: 'StockItem',
       company: company,
-      fetch: ['Name', 'Parent', 'BaseUnits', 'ClosingBalance', 'StandardPriceList', 'FullPriceList'],
+      fetch: ['Name', 'Parent', 'BaseUnits', 'AdditionalUnits', 'Conversion', 'Denominator', 'ClosingBalance', 'StandardPriceList', 'FullPriceList'],
     );
     final out = <TallyItem>[];
     for (final e in doc.findAllElements('STOCKITEM')) {
@@ -256,7 +256,19 @@ $voucherXml
           levelDate[level] = d;
         }
       }
+      // alternate unit "Box" (e.g. 1 Box = 12 Pkt): how many base units are in one box
+      int box = 0;
+      final alt = (e.getElement('ADDITIONALUNITS')?.innerText ?? '').trim().toLowerCase();
+      if (alt.contains('box')) {
+        final den = number(e.getElement('DENOMINATOR')?.innerText ?? '').abs();
+        final conv = number(e.getElement('CONVERSION')?.innerText ?? '').abs();
+        if (den > 0 && conv > 0) {
+          final q = den >= conv ? den / conv : conv / den;
+          if (q > 1 && q == q.roundToDouble()) box = q.round();
+        }
+      }
       out.add(TallyItem(
+        box: box,
         levels: levels,
         name: name,
         group: e.getElement('PARENT')?.innerText.trim() ?? '',
@@ -450,7 +462,9 @@ class TallyItem {
   final String name, group, unit;
   final double stock, rate;
   final Map<String, double> levels; // price level -> rate
+  final int box; // base units in one Box (alternate unit in Tally), 0 = none
   TallyItem({
+    this.box = 0,
     required this.name,
     required this.group,
     required this.unit,

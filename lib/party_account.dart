@@ -544,7 +544,7 @@ class _PartyAccountPageState extends State<PartyAccountPage> {
     if (!widget.showAppBar) return body;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.partyId == null ? 'My account' : _name),
+        title: Text(widget.partyId == null ? 'मेरे बिल और खाता · My Bills & Account' : _name),
         actions: [
           if (widget.partyId == null) const LogoutButton(),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _load),

@@ -56,6 +56,40 @@ Future<String> uploadPhoto(Uint8List bytes, String path) async {
   return '${store.getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
 }
 
+/// Bus number-plate and boxes photos are only needed for a few days (to check a
+/// delivery). Photos older than [keepDays] in "dispatch/" (and old Tally test
+/// files in "tests/") are deleted, so storage never fills up.
+/// Runs at most once per app session; safe to call often.
+const dispatchKeepDays = 7;
+bool _cleanedThisSession = false;
+
+Future<int> cleanOldDispatchPhotos({int keepDays = dispatchKeepDays}) async {
+  if (_cleanedThisSession) return 0;
+  _cleanedThisSession = true;
+  final store = supabase.storage.from('photos');
+  final cutoff = DateTime.now().toUtc().subtract(Duration(days: keepDays));
+  var deleted = 0;
+  try {
+    for (final folder in const ['dispatch', 'tests']) {
+      final files = await store.list(
+        path: folder,
+        searchOptions: SearchOptions(limit: 1000, sortBy: SortBy(column: 'created_at', order: 'asc')),
+      );
+      final old = [
+        for (final f in files)
+          if (f.id != null && (DateTime.tryParse(f.createdAt ?? '')?.isBefore(cutoff) ?? false)) '$folder/${f.name}'
+      ];
+      for (var i = 0; i < old.length; i += 100) {
+        await store.remove(old.sublist(i, i + 100 > old.length ? old.length : i + 100));
+      }
+      deleted += old.length;
+    }
+  } catch (_) {
+    _cleanedThisSession = false; // try again next time
+  }
+  return deleted;
+}
+
 /// A photo from a link, with a neat placeholder when there is none (or it does not load).
 class NetPhoto extends StatelessWidget {
   final String? url;

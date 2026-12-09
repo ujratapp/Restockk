@@ -1302,7 +1302,11 @@ class HindiToggle extends StatelessWidget {
                 )
               : OutlinedButton(
                   onPressed: () => Prefs.setHindi(true),
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(44, 36), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white70),
+                      minimumSize: const Size(44, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 10)),
                   child: const Text('हिंदी', style: TextStyle(fontSize: 15)),
                 ),
         ),

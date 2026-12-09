@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'config.dart';
+import 'splash.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -9,7 +10,9 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMixin {
+  // logo block starts in the middle (where the opening screen ends), moves up, then the form appears
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..forward();
   final _user = TextEditingController();
   final _pass = TextEditingController();
   bool _busy = false;
@@ -18,6 +21,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
+    _a.dispose();
     _user.dispose();
     _pass.dispose();
     super.dispose();
@@ -86,64 +90,145 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    const field = Color(0xFF16241E), edge = Color(0xFF2C3830), soft = Color(0xFF9FB3A9), glow = Color(0xFF2DD4BF);
+    InputDecoration box(String hint, {Widget? suffix}) => InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: Color(0xFF56635B)),
+          suffixIcon: suffix,
+          suffixIconColor: soft,
+          filled: true,
+          fillColor: field,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: edge, width: 2)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: glow, width: 2)),
+        );
+    const label = TextStyle(fontSize: 12, color: soft, fontWeight: FontWeight.w600);
+    final reduce = MediaQuery.of(context).disableAnimations;
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF3B1F14),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Image.asset('assets/images/wrapstick_logo.png', height: 72, fit: BoxFit.contain),
-              ),
-              const SizedBox(height: 14),
-              Text(appName,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: scheme.primary)),
-              const Text('$appTagline\nStore orders · Stock · Accounts', textAlign: TextAlign.center),
-              const SizedBox(height: 28),
-              TextField(
-                controller: _user,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Login name or email', prefixIcon: Icon(Icons.person)),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _pass,
-                obscureText: _hide,
-                onSubmitted: (_) => _busy ? null : _login(),
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock),
-                  suffixIcon: IconButton(
-                    icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
-                    onPressed: () => setState(() => _hide = !_hide),
+      backgroundColor: const Color(0xFF0E1512),
+      body: Container(
+        decoration: darkGlow,
+        child: SafeArea(
+          child: LayoutBuilder(builder: (context, box2) {
+            final h = box2.maxHeight;
+            final bh = BrandBlock.height(MediaQuery.sizeOf(context).width);
+            final startTop = ((h - bh) / 2).clamp(0, h).toDouble();
+            return AnimatedBuilder(
+              animation: _a,
+              builder: (context, _) {
+                double part(double from, double to) =>
+                    reduce ? 1 : const Cubic(.2, .7, .2, 1).transform(((_a.value - from) / (to - from)).clamp(0.0, 1.0));
+                final up = part(0, .6); // logo block moves up
+                final form = part(.45, .9); // fields appear
+                final btn = part(.6, 1); // login button appears
+                final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+                final endTop = keyboard ? 4.0 : 24.0;
+                final scale = 1 - (keyboard ? .4 : .14) * up;
+                return Column(children: [
+                  SizedBox(height: startTop + (endTop - startTop) * up),
+                  SizedBox(
+                    height: bh * scale,
+                    child: OverflowBox(
+                      minHeight: bh,
+                      maxHeight: bh,
+                      child: Transform.scale(scale: scale, child: const BrandBlock()),
+                    ),
                   ),
-                ),
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(_error!, style: TextStyle(color: scheme.error)),
-                ),
-              const SizedBox(height: 18),
-              FilledButton(
-                onPressed: _busy ? null : _login,
-                style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-                child: _busy
-                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Log in', style: TextStyle(fontSize: 16)),
-              ),
-              const SizedBox(height: 24),
-              TextButton(onPressed: _busy ? null : _firstSetup, child: const Text('First-time setup (owner)')),
-            ]),
-          ),
+                  Expanded(
+                    child: Opacity(
+                      opacity: form,
+                      child: Transform.translate(
+                        offset: Offset(0, 24 * (1 - form)),
+                        child: IgnorePointer(
+                          ignoring: form < .5,
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(28, 8, 28, 12),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 420),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                  const Text('Login · लॉगिन करें', style: TextStyle(color: soft, fontSize: 15)),
+                                  const SizedBox(height: 14),
+                                  const Text('Login ID', style: label),
+                                  const SizedBox(height: 4),
+                                  TextField(
+                                    controller: _user,
+                                    textInputAction: TextInputAction.next,
+                                    autocorrect: false,
+                                    cursorColor: glow,
+                                    style: const TextStyle(fontSize: 17, color: Colors.white),
+                                    decoration: box('e.g. wrapstick.qsr'),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  const Text('Password · पासवर्ड', style: label),
+                                  const SizedBox(height: 4),
+                                  TextField(
+                                    controller: _pass,
+                                    obscureText: _hide,
+                                    cursorColor: glow,
+                                    style: const TextStyle(fontSize: 17, color: Colors.white),
+                                    onSubmitted: (_) => _busy ? null : _login(),
+                                    decoration: box('••••••',
+                                        suffix: IconButton(
+                                          tooltip: _hide ? 'Show password' : 'Hide password',
+                                          icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
+                                          onPressed: () => setState(() => _hide = !_hide),
+                                        )),
+                                  ),
+                                  if (_error != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: Text(_error!,
+                                          style: const TextStyle(color: Color(0xFFFF8A80), fontWeight: FontWeight.w600)),
+                                    ),
+                                ]),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Opacity(
+                    opacity: btn,
+                    child: IgnorePointer(
+                      ignoring: btn < .5,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 460),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            SizedBox(
+                              height: 58,
+                              width: double.infinity,
+                              child: FilledButton(
+                                onPressed: _busy ? null : _login,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F766E),
+                                  disabledBackgroundColor: const Color(0xFF0F5F58),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                ),
+                                child: _busy
+                                    ? const SizedBox(
+                                        height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Text('Login · लॉगिन', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                              ),
+                            ),
+                            if (!keyboard)
+                              TextButton(
+                                onPressed: _busy ? null : _firstSetup,
+                                style: TextButton.styleFrom(foregroundColor: soft),
+                                child: const Text('First-time setup (owner)', style: TextStyle(fontSize: 12)),
+                              ),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ]);
+              },
+            );
+          }),
         ),
       ),
     );

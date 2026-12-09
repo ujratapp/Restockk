@@ -177,6 +177,14 @@ class TallySync {
           ],
         });
         done.add('${f['name']}: ${r['updated_items'] + r['new_items']} items, ${r['parties']} parties');
+        // box sizes from Tally (alternate unit "Box") for the outlets' Box / Pkt choice
+        try {
+          final boxes = [
+            for (final i in items)
+              if (i.box > 1) {'name': i.name, 'box': i.box},
+          ];
+          if (boxes.isNotEmpty) await supabase.rpc('tally_set_boxes', params: {'p_firm': f['id'], 'p_rows': boxes});
+        } catch (_) {} // database update 25 not run yet
         // bills and receipts of the outlets (for their ledger and invoices in the app).
         // Read in SMALL pieces so Tally never freezes: the year is filled 1 month per sync,
         // after that only the last 10 days are read again.

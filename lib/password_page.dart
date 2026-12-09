@@ -99,7 +99,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           automaticallyImplyLeading: !widget.first,
           actions: [
             if (widget.first)
-              TextButton(onPressed: () => supabase.auth.signOut(), child: const Text('Log out')),
+              TextButton(
+                  onPressed: () => supabase.auth.signOut(),
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  child: const Text('Log out')),
           ],
         ),
         body: Center(

@@ -43,12 +43,97 @@ class _PublishUpdatePageState extends State<PublishUpdatePage> {
   void initState() {
     super.initState();
     _load();
+    _measure();
   }
 
   @override
   void dispose() {
     _notes.dispose();
     super.dispose();
+  }
+
+  // ---------------------------------------------------------------- storage
+  // Every published version keeps its files in Supabase Storage (bucket
+  // "releases"). Phones only ever download the newest, so we keep the last 2
+  // of each and delete the rest (the free plan has 1 GB of storage).
+  static const _keep = 2;
+  double? _usedMb;
+  int _oldFiles = 0;
+  double _oldMb = 0;
+  bool _cleaning = false;
+
+  static int _buildOf(String name) =>
+      int.tryParse(RegExp(r'_v(?:[\d.]+_)?(\d+)\.(apk|zip)$').firstMatch(name)?.group(1) ?? '') ?? 0;
+
+  Future<Map<String, List<FileObject>>> _listReleases() async {
+    final out = <String, List<FileObject>>{};
+    for (final p in const ['windows', 'android']) {
+      final files = await supabase.storage
+          .from('releases')
+          .list(path: p, searchOptions: const SearchOptions(limit: 1000));
+      out[p] = files.where((f) => f.id != null).toList()
+        ..sort((a, b) => _buildOf(b.name).compareTo(_buildOf(a.name)));
+    }
+    return out;
+  }
+
+  static double _mb(FileObject f) => ((f.metadata?['size'] as num?) ?? 0) / (1024 * 1024);
+
+  Future<void> _measure() async {
+    try {
+      final all = await _listReleases();
+      var used = 0.0, old = 0.0;
+      var n = 0;
+      for (final files in all.values) {
+        for (var i = 0; i < files.length; i++) {
+          used += _mb(files[i]);
+          if (i >= _keep) {
+            old += _mb(files[i]);
+            n++;
+          }
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _usedMb = used;
+          _oldMb = old;
+          _oldFiles = n;
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// Deletes all but the newest [_keep] files of each platform. Returns MB freed.
+  Future<double> _cleanup() async {
+    var freed = 0.0;
+    final all = await _listReleases();
+    for (final e in all.entries) {
+      final old = e.value.skip(_keep).toList();
+      if (old.isEmpty) continue;
+      freed += old.fold(0.0, (a, f) => a + _mb(f));
+      await supabase.storage.from('releases').remove([for (final f in old) '${e.key}/${f.name}']);
+      final oldest = _buildOf(e.value[_keep - 1].name);
+      await supabase.from('app_versions').delete().eq('platform', e.key).lt('build', oldest);
+    }
+    return freed;
+  }
+
+  Future<void> _cleanNow() async {
+    setState(() => _cleaning = true);
+    try {
+      final freed = await _cleanup();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Freed ${freed.toStringAsFixed(0)} MB. Old update files deleted.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete old files: $e')));
+      }
+    }
+    await _load();
+    await _measure();
+    if (mounted) setState(() => _cleaning = false);
   }
 
   Future<void> _load() async {
@@ -131,6 +216,11 @@ class _PublishUpdatePageState extends State<PublishUpdatePage> {
       }
       _files.clear();
       _status = 'Published. Every Restockk will offer this update the next time it opens.';
+      try {
+        final freed = await _cleanup();
+        if (freed > 0) _status = '$_status Old update files deleted (${freed.toStringAsFixed(0)} MB freed).';
+      } catch (_) {}
+      _measure();
       await _load();
     } on StorageException catch (e) {
       _status = null;
@@ -217,6 +307,33 @@ class _PublishUpdatePageState extends State<PublishUpdatePage> {
                   child: Text(_error!, style: const TextStyle(color: Colors.red)),
                 ),
               const Divider(height: 32),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Online storage (free limit 1 GB)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 6),
+                    Text(_usedMb == null
+                        ? 'Checking…'
+                        : 'Update files use ${_usedMb!.toStringAsFixed(0)} MB. '
+                            '${_oldFiles == 0 ? 'Nothing old to delete.' : '$_oldFiles old files (${_oldMb.toStringAsFixed(0)} MB) are not needed any more.'}'),
+                    const SizedBox(height: 4),
+                    Text('Only the last $_keep versions are kept. Older ones are deleted automatically after every publish.',
+                        style: TextStyle(color: Colors.grey.shade700, fontSize: 13.5)),
+                    if (_oldFiles > 0) ...[
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        onPressed: _cleaning ? null : _cleanNow,
+                        icon: _cleaning
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.cleaning_services_outlined),
+                        label: Text('Free up ${_oldMb.toStringAsFixed(0)} MB now'),
+                      ),
+                    ],
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 16),
               const Text('Published versions', style: TextStyle(fontWeight: FontWeight.bold)),
               if (_history.isEmpty)
                 const Padding(

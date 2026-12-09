@@ -12,6 +12,7 @@ import 'parties_page.dart';
 import 'party_account.dart';
 import 'party_orders.dart';
 import 'password_page.dart';
+import 'photos.dart' show cleanOldDispatchPhotos;
 import 'shop_page.dart';
 import 'tally_page.dart';
 import 'tally_sync.dart';
@@ -109,7 +110,7 @@ class _HomeGateState extends State<HomeGate> {
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
             child: Row(children: [
               const Icon(Icons.visibility, color: Colors.white),
               const SizedBox(width: 8),
@@ -120,17 +121,21 @@ class _HomeGateState extends State<HomeGate> {
               ),
               TextButton(
                 onPressed: () => viewAsDialog(context),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                 child: const Text('Switch', style: TextStyle(color: Colors.white)),
               ),
               FilledButton.tonal(
                 onPressed: () => switchView(context, null),
+                style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
                 child: const Text('Back to Owner'),
               ),
             ]),
           ),
         ),
       ),
-      Expanded(child: keyed),
+      // the bar above already took the phone's status-bar space: don't leave it empty again below
+      Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: keyed)),
     ]);
   }
 }
@@ -366,6 +371,7 @@ class _StoreShellState extends State<StoreShell> {
   void initState() {
     super.initState();
     TallySync.instance.start(); // automatic Tally sync, if switched on for this computer
+    cleanOldDispatchPhotos(); // bus/boxes photos older than 7 days are not needed
   }
 
   @override
@@ -422,6 +428,7 @@ class PartyShell extends StatefulWidget {
 
 class _PartyShellState extends State<PartyShell> with WidgetsBindingObserver {
   int _tab = 0;
+  bool _ordering = false; // outlet is filling an order: bottom buttons hidden for more space
   final _ordersKey = GlobalKey<PartyOrdersPageState>();
 
   // ---- credit limit reminder: when the app opens, comes back, and every 2 hours ----
@@ -489,10 +496,15 @@ class _PartyShellState extends State<PartyShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      ShopPage(onOrdered: () {
-        setState(() => _tab = 1);
-        _ordersKey.currentState?.reload();
-      }),
+      ShopPage(
+        onOrdered: () {
+          setState(() => _tab = 1);
+          _ordersKey.currentState?.reload();
+        },
+        onOrdering: (v) {
+          if (mounted && v != _ordering) setState(() => _ordering = v);
+        },
+      ),
       PartyOrdersPage(key: _ordersKey),
       const PartyAccountPage(),
     ];
@@ -521,17 +533,78 @@ class _PartyShellState extends State<PartyShell> with WidgetsBindingObserver {
           ),
         Expanded(child: IndexedStack(index: _tab, children: pages)),
       ]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) {
+      // big clear Hindi buttons for kitchen staff (DayClose style)
+      bottomNavigationBar: _tab == 0 && _ordering
+          ? null
+          : _PartyNav(
+        tab: _tab,
+        onTap: (i) {
           setState(() => _tab = i);
           if (i == 1) _ordersKey.currentState?.reload();
         },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Shop'),
-          NavigationDestination(icon: Icon(Icons.local_shipping_outlined), label: 'My orders'),
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'My account'),
-        ],
+      ),
+    );
+  }
+}
+
+
+class _PartyNav extends StatelessWidget {
+  final int tab;
+  final ValueChanged<int> onTap;
+  const _PartyNav({required this.tab, required this.onTap});
+
+  static const _items = [
+    (Icons.add_shopping_cart_rounded, 'नए ऑर्डर के लिए क्लिक करें', 'Click for New Order'),
+    (Icons.local_shipping_outlined, 'मेरे ऑर्डर', 'My Orders'),
+    (Icons.receipt_long_outlined, 'मेरे बिल और खाता', 'My Bills & Account'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    const teal = Color(0xFF2F6FB0), muted = Color(0xFF5B6675);
+    return Material(
+      color: Colors.white,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFE2E6EC)))),
+          child: Row(children: [
+            for (var i = 0; i < _items.length; i++)
+              Expanded(
+                child: InkWell(
+                  onTap: () => onTap(i),
+                  child: SizedBox(
+                    height: 88,
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Container(
+                        width: 56,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: i == tab ? const Color(0xFFEAF1F8) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(_items[i].$1, color: i == tab ? teal : muted),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(_items[i].$2,
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13, height: 1.15, fontWeight: i == tab ? FontWeight.w700 : FontWeight.w600,
+                              color: i == tab ? teal : muted)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(_items[i].$3,
+                            maxLines: 1,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 10.5, height: 1.1, color: i == tab ? teal : muted)),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        ),
       ),
     );
   }

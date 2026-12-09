@@ -1,0 +1,146 @@
+# Online builds for Restockk.
+#  - Every change saved to GitHub (main): builds the Windows + phone apps and checks them.
+#    Nothing is sent to users. The files can be downloaded from the run's page.
+#  - A tag "v..." (made by Claude when you ask to publish): builds again and publishes
+#    the update at github.com/{repo}/releases. Every Restockk then offers it.
+# Signing key: the secret SIGNING_BUNDLE (added once with "Set up online builds.bat").
+name: Build Restockk
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', '**.sql', '**.bat', '**.pdf']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          line=$(grep -E '^version:' pubspec.yaml | head -1)
+          version=$(echo "$line" | sed -E 's/^version:[[:space:]]*([0-9.]+)\+([0-9]+).*/\1/')
+          build=$(echo "$line" | sed -E 's/^version:[[:space:]]*([0-9.]+)\+([0-9]+).*/\2/')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "tag=$build" >> "$GITHUB_OUTPUT"
+          echo "pubspec version: $version+$build"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version+$build" && "$GITHUB_REF_NAME" != "v$version-$build" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match pubspec version $version+$build"; exit 1
+          fi
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Put the signing key in place
+        env:
+          SIGNING_BUNDLE: ${{ secrets.SIGNING_BUNDLE }}
+        run: |
+          if [ -z "$SIGNING_BUNDLE" ]; then
+            echo "::error::The SIGNING_BUNDLE secret is missing. Run 'Set up online builds.bat' on the office computer."; exit 1
+          fi
+          echo "$SIGNING_BUNDLE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/sign.zip"
+          mkdir -p "$RUNNER_TEMP/sign" && unzip -o -q "$RUNNER_TEMP/sign.zip" -d "$RUNNER_TEMP/sign"
+          cp "$RUNNER_TEMP/sign/keystore.jks" android/ci-keystore.jks
+          tr -d '\r' < "$RUNNER_TEMP/sign/key.properties" | grep -v '^storeFile' > android/key.properties
+          echo "storeFile=../ci-keystore.jks" >> android/key.properties
+      - run: flutter pub get
+      - name: Build phone app (android)
+        run: flutter build apk --release --target-platform android-arm64
+      - name: Check it is signed with the same key as before
+        run: python3 .github/apkcert.py build/app/outputs/flutter-apk/app-release.apk 26e32946c836db9017bd08ff8df22d359ee7e3fc8fbebb80aa9a392eb533e39b
+      - run: mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/Restockk_phone_v${{ needs.version.outputs.tag }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/
+          retention-days: 14
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          tar -a -c -f "out\Restockk_windows_v${{ needs.version.outputs.tag }}.zip" -C "build\windows\x64\runner\Release" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/
+          retention-days: 14
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Write version.json
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD: ${{ needs.version.outputs.build }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          version, build, tag = os.environ['VERSION'], int(os.environ['BUILD']), os.environ['TAG']
+          base = 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/releases/download/' + os.environ['GITHUB_REF_NAME'] + '/'
+          notes, required = '', False
+          if os.path.exists('release_notes.txt'):
+              lines = open('release_notes.txt', encoding='utf-8').read().strip().splitlines()
+              if lines and lines[0].strip().upper() == 'REQUIRED':
+                  required, lines = True, lines[1:]
+              notes = '\n'.join(lines).strip()
+          info = {'version': version, 'build': build, 'notes': notes or None, 'required': required,
+                  'files': {"android": base + "Restockk_phone_v" + tag + ".apk", "windows": base + "Restockk_windows_v" + tag + ".zip"}}
+          json.dump(info, open('out/version.json', 'w'), indent=1)
+          open('notes.md', 'w').write(notes or 'New version')
+          print(json.dumps(info, indent=1))
+          PY
+          ls -la out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --title "Restockk $GITHUB_REF_NAME" --notes-file notes.md --latest
