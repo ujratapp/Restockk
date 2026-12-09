@@ -64,20 +64,29 @@ jobs:
           SIGNING_BUNDLE: ${{ secrets.SIGNING_BUNDLE }}
         run: |
           if [ -z "$SIGNING_BUNDLE" ]; then
-            echo "::error::The SIGNING_BUNDLE secret is missing. Run 'Set up online builds.bat' on the office computer."; exit 1
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::error::The SIGNING_BUNDLE secret is missing. Run 'Set up online builds.bat' on the office computer."; exit 1
+            fi
+            echo "::warning::No signing key yet (SIGNING_BUNDLE), so the phone app was skipped."
+            echo "NOKEY=1" >> "$GITHUB_ENV"; exit 0
           fi
           echo "$SIGNING_BUNDLE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/sign.zip"
           mkdir -p "$RUNNER_TEMP/sign" && unzip -o -q "$RUNNER_TEMP/sign.zip" -d "$RUNNER_TEMP/sign"
           cp "$RUNNER_TEMP/sign/keystore.jks" android/ci-keystore.jks
           tr -d '\r' < "$RUNNER_TEMP/sign/key.properties" | grep -v '^storeFile' > android/key.properties
           echo "storeFile=../ci-keystore.jks" >> android/key.properties
-      - run: flutter pub get
-      - name: Build phone app (android)
+      - if: env.NOKEY != '1'
+        run: flutter pub get
+      - if: env.NOKEY != '1'
+        name: Build phone app (android)
         run: flutter build apk --release --target-platform android-arm64
-      - name: Check it is signed with the same key as before
+      - if: env.NOKEY != '1'
+        name: Check it is signed with the same key as before
         run: python3 .github/apkcert.py build/app/outputs/flutter-apk/app-release.apk 26e32946c836db9017bd08ff8df22d359ee7e3fc8fbebb80aa9a392eb533e39b
-      - run: mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/Restockk_phone_v${{ needs.version.outputs.tag }}.apk"
-      - uses: actions/upload-artifact@v4
+      - if: env.NOKEY != '1'
+        run: mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/Restockk_phone_v${{ needs.version.outputs.tag }}.apk"
+      - if: env.NOKEY != '1'
+        uses: actions/upload-artifact@v4
         with:
           name: android
           path: out/
