@@ -1,1 +1,1 @@
-Updates now also come from online builds.
+Tally sync: waits longer for big real companies, and one slow company no longer stops the other.

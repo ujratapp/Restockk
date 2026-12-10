@@ -152,8 +152,19 @@ class TallySync {
           continue;
         }
         status.value = 'Reading ${f['name']} from Tally…';
-        final items = await t.stockItems(company);
-        final parties = await t.debtors(company);
+        // one slow company must not stop the other one
+        late final List<TallyItem> items;
+        late final List<TallyLedger> parties;
+        try {
+          status.value = 'Reading ${f['name']} items from Tally…';
+          items = await t.stockItems(company);
+          await Future.delayed(const Duration(seconds: 5)); // let Tally breathe
+          status.value = 'Reading ${f['name']} parties from Tally…';
+          parties = await t.debtors(company);
+        } catch (e) {
+          done.add('${f['name']}: items / parties not read: ${niceError(e)}');
+          continue;
+        }
         final normal = '${f['normal_level'] ?? 'Common'}';
         status.value = 'Saving ${f['name']}…';
         final r = await supabase.rpc('tally_sync_firm', params: {

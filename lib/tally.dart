@@ -222,6 +222,7 @@ $voucherXml
       type: 'StockItem',
       company: company,
       fetch: ['Name', 'Parent', 'BaseUnits', 'AdditionalUnits', 'Conversion', 'Denominator', 'ClosingBalance', 'StandardPriceList', 'FullPriceList'],
+      timeout: const Duration(seconds: 150), // a big real company can take long to work out closing stock
     );
     final out = <TallyItem>[];
     for (final e in doc.findAllElements('STOCKITEM')) {
@@ -288,6 +289,7 @@ $voucherXml
       childOf: r'$$GroupSundryDebtors',
       belongsTo: true,
       fetch: ['Name', 'Parent', 'ClosingBalance', 'PriceLevel'],
+      timeout: const Duration(seconds: 150), // closing balances of a big real company take time
     );
     return [
       for (final e in doc.findAllElements('LEDGER'))
@@ -323,7 +325,7 @@ $voucherXml
       ],
       filterFormula: r'NOT $$IsEmpty:$PartyLedgerName AND $Date >= ##SVFromDate AND $Date <= ##SVToDate' + only,
       vars: {'SVFROMDATE': ymd(from), 'SVTODATE': ymd(to)},
-      timeout: const Duration(seconds: 90),
+      timeout: const Duration(seconds: 150),
     );
     String tx(XmlElement e, String tag) => e.getElement(tag)?.innerText.trim() ?? '';
     final out = <Map<String, dynamic>>[];
