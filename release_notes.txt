@@ -1,1 +1,2 @@
-Outlets: new "All products" button on the order screen shows every product by category, with its own search, so items not ordered before are easy to add.
+Outlets: new "All products" button on the order screen shows every product by category, with its own search.
+Products without a selling price in Tally now show to outlets: the bill uses the last billed rate, or the manager types the rate while packing.

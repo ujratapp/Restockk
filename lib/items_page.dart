@@ -257,7 +257,8 @@ class _ItemsPageState extends State<ItemsPage> {
                                   if ((i['only_parties'] as List?)?.isNotEmpty ?? false)
                                     'Only ${(i['only_parties'] as List).length} outlet(s)',
                                   for (final p in (i['item_prices'] as List? ?? [])) '${p['level']} ${rs(p['rate'])}',
-                                  if (n(i['rate']) <= 0 && i['on_request'] != true) 'No rate: hidden from outlets',
+                                  if (n(i['rate']) <= 0 && i['on_request'] != true)
+                                    n(i['bill_rate']) > 0 ? 'No Tally price: last bill ${rs(i['bill_rate'])}' : 'No Tally price: rate typed while packing',
                                 ].join('  ·  ')),
                                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                                   Column(
