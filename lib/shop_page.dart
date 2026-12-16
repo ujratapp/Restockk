@@ -397,7 +397,6 @@ class _ShopPageState extends State<ShopPage> {
       _toldOrdering = count > 0;
       WidgetsBinding.instance.addPostFrameCallback((_) => widget.onOrdering?.call(_toldOrdering));
     }
-    final others = _items.where((i) => shopVisible(i) && _uses(i) == 0).length;
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(
@@ -495,9 +494,22 @@ class _ShopPageState extends State<ShopPage> {
                   ),
                   _results(),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-                    child: Text('और $others सामान भी हैं, माइक बटन दबाकर बोलें, या टाइप कर सर्च करें',
-                        maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: _muted)),
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 44,
+                      child: OutlinedButton.icon(
+                        onPressed: _openAll,
+                        icon: const Icon(Icons.grid_view_rounded, size: 20),
+                        label: Text('सभी सामान देखें · All products (${_items.where(shopVisible).length})',
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: _teal,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: _teal, width: 2),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      ),
+                    ),
                   ),
                   _inputBar(),
                   Padding(
@@ -720,6 +732,157 @@ class _ShopPageState extends State<ShopPage> {
               ),
       );
 
+  /// every product the outlet can order, by category, with its own search
+  Future<void> _openAll() async {
+    final q = TextEditingController();
+    String cat = '';
+    await Navigator.of(context).push(MaterialPageRoute(builder: (ctx) {
+      return StatefulBuilder(builder: (ctx, setLocal) {
+        final all = _items.where(shopVisible).toList();
+        final cats = (all.map((i) => '${i['category'] ?? ''}'.trim()).where((c) => c.isNotEmpty).toSet().toList()..sort());
+        final words = q.text.trim().toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+        final list = all
+            .where((i) => cat.isEmpty || '${i['category'] ?? ''}'.trim() == cat)
+            .where((i) => words.every('${i['name']} ${hiOf(i)} ${i['category']}'.toLowerCase().contains))
+            .toList()
+          ..sort((a, b) {
+            final c = '${a['category'] ?? ''}'.compareTo('${b['category'] ?? ''}');
+            return c != 0 ? c : '${a['name']}'.compareTo('${b['name']}');
+          });
+        final count = _cart.length;
+        final rows = <Widget>[];
+        String last = '\u0000';
+        for (final i in list) {
+          final c = '${i['category'] ?? ''}'.trim();
+          if (c != last && cat.isEmpty) {
+            rows.add(Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: Text(c.isEmpty ? 'Other' : c,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _teal, letterSpacing: .3)),
+            ));
+          }
+          last = c;
+          rows.add(Container(color: Colors.white, child: _row(i, after: () => setLocal(() {}))));
+        }
+        return Scaffold(
+          backgroundColor: _bg,
+          appBar: AppBar(title: const Text('सभी सामान · All products')),
+          body: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              child: TextField(
+                controller: q,
+                onChanged: (_) => setLocal(() {}),
+                decoration: InputDecoration(
+                  hintText: 'सामान का नाम लिखें · Type a product name',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: q.text.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setLocal(q.clear)),
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+                ),
+              ),
+            ),
+            if (cats.length > 1)
+              SizedBox(
+                height: 46,
+                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
+                  for (final c in ['', ...cats])
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                      child: ChoiceChip(
+                        label: Text(c.isEmpty ? 'सब · All' : c),
+                        selected: cat == c,
+                        onSelected: (_) => setLocal(() => cat = c),
+                      ),
+                    ),
+                ]),
+              ),
+            Expanded(
+              child: list.isEmpty
+                  ? const Center(child: Text('कुछ नहीं मिला · Nothing found', style: TextStyle(color: _muted)))
+                  : ListView(padding: const EdgeInsets.only(bottom: 12), children: rows),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: SizedBox(
+                  height: 52,
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: _btnD, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                    child: Text(count == 0 ? '← वापस · Back' : '← वापस · Back ($count सामान कार्ट में)',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        );
+      });
+    }));
+    q.dispose();
+    if (mounted) setState(() {});
+  }
+
+  /// one product line with + Box / + Pkt buttons (search results and the All products page)
+  Widget _row(Map<String, dynamic> i, {bool fromSearch = false, VoidCallback? after}) => Container(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${i['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text([
+                          if (hiOf(i).isNotEmpty) hiOf(i),
+                          if (packOf(i) != null)
+                            '1 ${packOf(i)!.$2} = ${qty(packOf(i)!.$1)} ${i['unit']}'
+                          else if (boxOf(i) > 1)
+                            '1 Box = ${boxOf(i)} ${i['unit']}'
+                          else
+                            'Per ${i['unit']}',
+                          if ((_cart['${i['id']}'] ?? 0) > 0) '✓ ${label(i, _cart['${i['id']}']!)}',
+                        ].join(' · '),
+                            style: const TextStyle(fontSize: 12, color: _muted)),
+                      ]),
+                    ),
+                    if (packOf(i) == null && boxOf(i) > 1) ...[
+                      FilledButton(
+                        onPressed: () {
+                          _add(i, boxOf(i).toDouble());
+                          after?.call();
+                        },
+                        style: FilledButton.styleFrom(backgroundColor: _teal, minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                        child: const Text('+ Box'),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    OutlinedButton(
+                      onPressed: () async {
+                        final r = fromSearch ? _read(_search.text) : null;
+                        if (r != null && r.$1['id'] == i['id'] && double.tryParse(_search.text.trim().split(' ').first) != null) {
+                          _add(i, r.$2);
+                          return;
+                        }
+                        final p = packOf(i);
+                        final v = await _askNumber('${i['name']}', p?.$2 ?? '${i['unit']}', 1);
+                        if (v != null && v > 0) {
+                          _add(i, v * (p?.$1 ?? 1));
+                          after?.call();
+                        }
+                      },
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: _teal, side: const BorderSide(color: _teal, width: 2), minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 12)),
+                      child: Text('+ ${packOf(i)?.$2 ?? i['unit']}'),
+                    ),
+                  ]),
+                );
+
   Widget _results() {
     final words = _search.text
         .trim()
@@ -743,52 +906,7 @@ class _ShopPageState extends State<ShopPage> {
       child: found.isEmpty
           ? const Padding(padding: EdgeInsets.all(14), child: Text('कुछ नहीं मिला · Nothing found', style: TextStyle(color: _muted)))
           : ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
-              for (final i in found.take(8))
-                Container(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
-                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${i['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text([
-                          if (hiOf(i).isNotEmpty) hiOf(i),
-                          if (packOf(i) != null)
-                            '1 ${packOf(i)!.$2} = ${qty(packOf(i)!.$1)} ${i['unit']}'
-                          else if (boxOf(i) > 1)
-                            '1 Box = ${boxOf(i)} ${i['unit']}'
-                          else
-                            'Per ${i['unit']}'
-                        ].join(' · '),
-                            style: const TextStyle(fontSize: 12, color: _muted)),
-                      ]),
-                    ),
-                    if (packOf(i) == null && boxOf(i) > 1) ...[
-                      FilledButton(
-                        onPressed: () => _add(i, boxOf(i).toDouble()),
-                        style: FilledButton.styleFrom(backgroundColor: _teal, minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                        child: const Text('+ Box'),
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    OutlinedButton(
-                      onPressed: () async {
-                        final r = _read(_search.text);
-                        if (r != null && r.$1['id'] == i['id'] && double.tryParse(_search.text.trim().split(' ').first) != null) {
-                          _add(i, r.$2);
-                          return;
-                        }
-                        final p = packOf(i);
-                        final v = await _askNumber('${i['name']}', p?.$2 ?? '${i['unit']}', 1);
-                        if (v != null && v > 0) _add(i, v * (p?.$1 ?? 1));
-                      },
-                      style: OutlinedButton.styleFrom(
-                          foregroundColor: _teal, side: const BorderSide(color: _teal, width: 2), minimumSize: const Size(0, 44),
-                          padding: const EdgeInsets.symmetric(horizontal: 12)),
-                      child: Text('+ ${packOf(i)?.$2 ?? i['unit']}'),
-                    ),
-                  ]),
-                ),
+              for (final i in found.take(8)) _row(i, fromSearch: true),
             ]),
     );
   }
