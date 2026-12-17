@@ -24,6 +24,15 @@ class Prefs {
     } catch (_) {}
   }
 
+  /// a saved text value (e.g. the sender name for the WhatsApp share)
+  static String text(String key) => '${_data[key] ?? ''}';
+  static Future<void> setText(String key, String v) async {
+    _data[key] = v;
+    try {
+      await _file?.writeAsString(jsonEncode(_data));
+    } catch (_) {}
+  }
+
   static Future<void> setHindi(bool v) async {
     hindi.value = v;
     _data['hindi'] = v;

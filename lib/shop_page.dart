@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'config.dart';
 import 'home.dart';
 import 'photos.dart';
+import 'prefs.dart';
 import 'voice_match.dart';
 
 // "soft sky & sand" colours (names kept from the first look)
@@ -1022,6 +1025,39 @@ class _ReviewPageState extends State<_ReviewPage> {
     });
   }
 
+  /// order list for the WhatsApp group (store and outlet match it), in a neat monospace table
+  String _shareText(dynamic no, dynamic bookNo, String sender, List<(Map<String, dynamic>, double)> lines, String note) {
+    String pad(String t, int w) => t.length >= w ? t : t + ' ' * (w - t.length);
+    const nameW = 18;
+    final rows = <String>[];
+    for (var k = 0; k < lines.length; k++) {
+      final i = lines[k].$1;
+      final idx = pad('${k + 1}.', 4);
+      final name = '${i['name']}'.trim() + (isMachine(i) ? ' (booking)' : '');
+      final q = widget.label(i, lines[k].$2);
+      if (name.length <= nameW) {
+        rows.add('$idx${pad(name, nameW)} $q');
+      } else {
+        rows.add('$idx$name');
+        rows.add('${' ' * (4 + nameW)} $q');
+      }
+    }
+    final nos = [if (no != null) '#$no', if (bookNo != null) 'booking #$bookNo'].join(' · ');
+    return [
+      '*🛒 RESTOCKK ORDER${nos.isEmpty ? '' : ' $nos'}*',
+      '*Demanding store:* ${Me.partyName}',
+      '*Sender name:* $sender',
+      '*Date:* ${DateFormat('d MMM yyyy, h:mm a').format(DateTime.now())}',
+      '*Items:* ${lines.length}',
+      '```',
+      '${pad('#', 4)}${pad('ITEM', nameW)} QTY',
+      ...rows,
+      '```',
+      if (note.isNotEmpty) '*Note:* $note',
+      '_Store: please match this with the order in Restockk._',
+    ].join('\n');
+  }
+
   Future<void> _place() async {
     setState(() {
       _busy = true;
@@ -1045,7 +1081,12 @@ class _ReviewPageState extends State<_ReviewPage> {
       if (!mounted) return;
       final more = await Navigator.push<bool>(
         context,
-        MaterialPageRoute(builder: (_) => _PlacedPage(orderNo: r?['order_no'], bookingNo: rb?['order_no'], bookingTotal: rb?['total'])),
+        MaterialPageRoute(
+            builder: (_) => _PlacedPage(
+                orderNo: r?['order_no'],
+                bookingNo: rb?['order_no'],
+                bookingTotal: rb?['total'],
+                share: (sender) => _shareText(r?['order_no'], rb?['order_no'], sender, [...normal, ...booked], note))),
       );
       if (mounted) Navigator.pop(context, more == false ? 'more' : 'orders');
     } catch (e) {
@@ -1179,7 +1220,8 @@ class _ReviewPageState extends State<_ReviewPage> {
 /// After sending: big animated tick and one simple Hindi line.
 class _PlacedPage extends StatefulWidget {
   final dynamic orderNo, bookingNo, bookingTotal;
-  const _PlacedPage({this.orderNo, this.bookingNo, this.bookingTotal});
+  final String Function(String sender)? share;
+  const _PlacedPage({this.orderNo, this.bookingNo, this.bookingTotal, this.share});
 
   @override
   State<_PlacedPage> createState() => _PlacedPageState();
@@ -1187,11 +1229,35 @@ class _PlacedPage extends StatefulWidget {
 
 class _PlacedPageState extends State<_PlacedPage> with SingleTickerProviderStateMixin {
   late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..forward();
+  late final _sender = TextEditingController(text: Prefs.text('sender'));
+  String? _shareErr;
+
+  /// WhatsApp share of the order list: only for the first month of Restockk
+  static final _shareUntil = DateTime(2027, 1, 17);
+  bool get _showShare => widget.share != null && DateTime.now().isBefore(_shareUntil);
 
   @override
   void dispose() {
     _a.dispose();
+    _sender.dispose();
     super.dispose();
+  }
+
+  Future<void> _whatsapp() async {
+    final name = _sender.text.trim();
+    if (name.isEmpty) {
+      setState(() => _shareErr = 'अपना नाम लिखें · Type your name');
+      return;
+    }
+    setState(() => _shareErr = null);
+    await Prefs.setText('sender', name);
+    final url = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(widget.share!(name))}');
+    try {
+      final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) setState(() => _shareErr = 'WhatsApp नहीं खुला · Could not open WhatsApp');
+    } catch (_) {
+      if (mounted) setState(() => _shareErr = 'WhatsApp नहीं खुला · Could not open WhatsApp');
+    }
   }
 
   double _part(double from, double to, [Curve c = Curves.easeOutCubic]) =>
@@ -1252,6 +1318,42 @@ class _PlacedPageState extends State<_PlacedPage> with SingleTickerProviderState
                               const SizedBox(height: 8),
                               Text('मशीन बुकिंग: ${rs(widget.bookingTotal)} जमा करें। पेमेंट के बाद मशीन भेजी जाएगी।',
                                   textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF5B3FA8))),
+                            ],
+                            if (_showShare) ...[
+                              const SizedBox(height: 24),
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                                child: Column(children: [
+                                  const Text('स्टोर ग्रुप में लिस्ट भेजें, ताकि दोनों मिलान कर सकें',
+                                      textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _ink2)),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _sender,
+                                    textCapitalization: TextCapitalization.words,
+                                    decoration: InputDecoration(
+                                      labelText: 'भेजने वाले का नाम · Sender name',
+                                      errorText: _shareErr,
+                                      prefixIcon: const Icon(Icons.person_outline),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    height: 52,
+                                    child: FilledButton.icon(
+                                      onPressed: _whatsapp,
+                                      icon: const Icon(Icons.share_rounded),
+                                      label: const Text('WhatsApp पर भेजें · Share on WhatsApp',
+                                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                                      style: FilledButton.styleFrom(
+                                          backgroundColor: const Color(0xFF25D366),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                                    ),
+                                  ),
+                                ]),
+                              ),
                             ],
                             const SizedBox(height: 30),
                             SizedBox(

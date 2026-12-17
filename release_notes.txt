@@ -1,2 +1,1 @@
-Outlets: new "All products" button on the order screen shows every product by category, with its own search.
-Products without a selling price in Tally now show to outlets: the bill uses the last billed rate, or the manager types the rate while packing.
+Outlets: after sending an order, a green "Share on WhatsApp" button sends the order list (store name, sender name, items and quantities) to the store WhatsApp group, so both sides can match it. Shown until 17 Jan 2027.
