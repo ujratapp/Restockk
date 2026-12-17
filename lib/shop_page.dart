@@ -1232,9 +1232,17 @@ class _PlacedPageState extends State<_PlacedPage> with SingleTickerProviderState
   late final _sender = TextEditingController(text: Prefs.text('sender'));
   String? _shareErr;
 
-  /// WhatsApp share of the order list: only for the first month of Restockk
-  static final _shareUntil = DateTime(2027, 1, 17);
-  bool get _showShare => widget.share != null && DateTime.now().isBefore(_shareUntil);
+  /// WhatsApp share of the order list (owner can switch it off in Outlets)
+  bool _shareOn = true;
+  bool get _showShare => widget.share != null && _shareOn;
+
+  @override
+  void initState() {
+    super.initState();
+    supabase.rpc('order_share_on').then((v) {
+      if (mounted && v == false) setState(() => _shareOn = false);
+    }).catchError((_) {});
+  }
 
   @override
   void dispose() {

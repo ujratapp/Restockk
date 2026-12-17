@@ -1,1 +1,1 @@
-Outlets: after sending an order, a green "Share on WhatsApp" button sends the order list (store name, sender name, items and quantities) to the store WhatsApp group, so both sides can match it. Shown until 17 Jan 2027.
+Outlets: the "Share on WhatsApp" button after sending an order now has no time limit. Owner: switch it on or off for all outlets on the Outlets screen.

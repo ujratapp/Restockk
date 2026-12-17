@@ -46,6 +46,20 @@ class _PartiesPageState extends State<PartiesPage> {
     super.dispose();
   }
 
+  bool _shareOn = true; // WhatsApp share after an outlet sends an order
+
+  Future<void> _setShare(bool v) async {
+    setState(() => _shareOn = v);
+    try {
+      await supabase.from('settings').upsert({'key': 'order_whatsapp', 'value': v ? 'on' : 'off'});
+    } catch (e) {
+      if (mounted) {
+        setState(() => _shareOn = !v);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      }
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -58,6 +72,10 @@ class _PartiesPageState extends State<PartiesPage> {
         if (Me.role == 'admin') supabase.from('profiles').select('party_id, login').eq('role', 'party'),
       ]);
       _parties = List<Map<String, dynamic>>.from(res[0] as List);
+      try {
+        final w = await supabase.from('settings').select().eq('key', 'order_whatsapp').maybeSingle();
+        _shareOn = '${w?['value'] ?? 'on'}'.trim().toLowerCase() != 'off';
+      } catch (_) {}
       _due = {};
       for (final b in res[1] as List) {
         _due['${b['party_id']}'] = (_due['${b['party_id']}'] ?? 0) + n(b['outstanding']);
@@ -419,6 +437,20 @@ class _PartiesPageState extends State<PartiesPage> {
                       decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search', isDense: true),
                     ),
                   ),
+                  if (Me.role == 'admin')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: SwitchListTile(
+                          secondary: const Icon(Icons.share_rounded, color: Color(0xFF25D366)),
+                          title: const Text('WhatsApp share after order'),
+                          subtitle: const Text('Outlets get a button to send their order list to the store WhatsApp group'),
+                          value: _shareOn,
+                          onChanged: _setShare,
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: shown.isEmpty
                         ? const Center(child: Text('No parties yet. Tap "Add".'))
