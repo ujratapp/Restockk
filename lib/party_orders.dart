@@ -78,9 +78,23 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
     try {
       _orders = List<Map<String, dynamic>>.from(await supabase
           .from('orders')
-          .select('*, order_lines(qty_ordered, qty, rate, amount, items(name, unit, outlet_unit))')
+          .select('*, order_lines(item_id, qty_ordered, qty, rate, amount, items(name, unit, outlet_unit))')
           .order('placed_at', ascending: false)
           .limit(100));
+      // outlets can't read the items table: fill in names and units of their own items
+      if (_orders.any((o) => (o['order_lines'] as List? ?? []).any((l) => l['items'] == null))) {
+        try {
+          final names = {
+            for (final r in List<Map<String, dynamic>>.from(await supabase.rpc('my_order_item_names') as List))
+              '${r['item_id']}': {'name': r['name'], 'unit': r['unit'], 'outlet_unit': r['unit']},
+          };
+          for (final o in _orders) {
+            for (final l in (o['order_lines'] as List? ?? [])) {
+              if (l is Map && l['items'] == null) l['items'] = names['${l['item_id']}'];
+            }
+          }
+        } catch (_) {}
+      }
       _error = null;
       BusAlarm.sync(_orders);
       // tell the outlet when the store changed an order

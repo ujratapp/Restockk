@@ -1,1 +1,1 @@
-Outlets: every order in "Mere Orders" now has a green "WhatsApp पर भेजें" button, so an order list can be sent to the store group later if it was not sent right away.
+Outlets: "Mere Orders" and its WhatsApp share now show the product names and units (they were blank).
