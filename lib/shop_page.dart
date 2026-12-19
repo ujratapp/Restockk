@@ -1242,6 +1242,9 @@ class _PlacedPageState extends State<_PlacedPage> with SingleTickerProviderState
     if (e != null && mounted) setState(() => _shareErr = e);
   }
 
+  double _part(double from, double to, [Curve c = Curves.easeOutCubic]) =>
+      c.transform(((_a.value - from) / (to - from)).clamp(0.0, 1.0));
+
   @override
   Widget build(BuildContext context) {
     final no = [if (widget.orderNo != null) '${widget.orderNo}', if (widget.bookingNo != null) 'बुकिंग ${widget.bookingNo}'].join(' · ');
