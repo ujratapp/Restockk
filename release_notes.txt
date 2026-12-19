@@ -1,1 +1,1 @@
-Outlets: the "Share on WhatsApp" button after sending an order now has no time limit. Owner: switch it on or off for all outlets on the Outlets screen.
+Outlets: every order in "Mere Orders" now has a green "WhatsApp पर भेजें" button, so an order list can be sent to the store group later if it was not sent right away.

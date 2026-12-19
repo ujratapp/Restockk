@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'bus_alarm.dart';
 import 'config.dart';
 import 'home.dart';
+import 'order_share.dart';
 import 'orders_page.dart' show statusColor, statusIcon;
 import 'photos.dart';
 
@@ -25,12 +26,20 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
   Timer? _timer;
   Map<String, String> _lastStatus = {};
   bool _busy = false;
+  bool _shareOn = true; // owner's switch for the WhatsApp share
+  PackSizes _sizes = PackSizes.empty;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     reload();
+    orderShareOn().then((v) {
+      if (mounted && !v) setState(() => _shareOn = false);
+    });
+    PackSizes.load().then((v) {
+      if (mounted) setState(() => _sizes = v);
+    });
     // the store's changes show up by themselves (instantly, or within 20 seconds)
     _channel = supabase
         .channel('my-orders')
@@ -146,6 +155,31 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
     );
   }
 
+  /// send an earlier order's list to the store WhatsApp group (what the outlet asked for)
+  Future<void> _share(Map<String, dynamic> o) async {
+    final lines = List<Map<String, dynamic>>.from(o['order_lines'] as List? ?? []);
+    final note = '${o['note'] ?? ''}';
+    await shareOrderAsk(
+      context,
+      (sender) => orderShareText(
+        orderNos: '#${o['order_no']}',
+        store: Me.partyName,
+        sender: sender,
+        when: DateTime.tryParse('${o['placed_at']}') ?? DateTime.now(),
+        lines: [
+          for (final l in lines)
+            if (n(l['qty_ordered']) > 0)
+              (
+                '${l['items']?['name'] ?? ''}',
+                _sizes.label('${l['items']?['name'] ?? ''}', n(l['qty_ordered']),
+                    '${l['items']?['outlet_unit'] ?? l['items']?['unit'] ?? ''}'),
+              ),
+        ],
+        note: note,
+      ),
+    );
+  }
+
   Widget _card(Map<String, dynamic> o) {
     final status = '${o['status']}';
     final lines = List<Map<String, dynamic>>.from(o['order_lines'] as List? ?? []);
@@ -221,15 +255,24 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
                   ),
               ]),
             ),
-          if (status == 'placed')
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => _cancel(o),
-                icon: const Icon(Icons.close),
-                label: const Text('Cancel order'),
-              ),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 4, children: [
+              if (_shareOn && status != 'cancelled' && lines.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: () => _share(o),
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: const Text('WhatsApp पर भेजें'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF25D366)),
+                ),
+              if (status == 'placed')
+                TextButton.icon(
+                  onPressed: () => _cancel(o),
+                  icon: const Icon(Icons.close),
+                  label: const Text('Cancel order'),
+                ),
+            ]),
+          ),
         ],
       ),
     );

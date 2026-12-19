@@ -2,12 +2,11 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'config.dart';
 import 'home.dart';
+import 'order_share.dart';
 import 'photos.dart';
 import 'prefs.dart';
 import 'voice_match.dart';
@@ -1025,38 +1024,18 @@ class _ReviewPageState extends State<_ReviewPage> {
     });
   }
 
-  /// order list for the WhatsApp group (store and outlet match it), in a neat monospace table
-  String _shareText(dynamic no, dynamic bookNo, String sender, List<(Map<String, dynamic>, double)> lines, String note) {
-    String pad(String t, int w) => t.length >= w ? t : t + ' ' * (w - t.length);
-    const nameW = 18;
-    final rows = <String>[];
-    for (var k = 0; k < lines.length; k++) {
-      final i = lines[k].$1;
-      final idx = pad('${k + 1}.', 4);
-      final name = '${i['name']}'.trim() + (isMachine(i) ? ' (booking)' : '');
-      final q = widget.label(i, lines[k].$2);
-      if (name.length <= nameW) {
-        rows.add('$idx${pad(name, nameW)} $q');
-      } else {
-        rows.add('$idx$name');
-        rows.add('${' ' * (4 + nameW)} $q');
-      }
-    }
-    final nos = [if (no != null) '#$no', if (bookNo != null) 'booking #$bookNo'].join(' · ');
-    return [
-      '*🛒 RESTOCKK ORDER${nos.isEmpty ? '' : ' $nos'}*',
-      '*Demanding store:* ${Me.partyName}',
-      '*Sender name:* $sender',
-      '*Date:* ${DateFormat('d MMM yyyy, h:mm a').format(DateTime.now())}',
-      '*Items:* ${lines.length}',
-      '```',
-      '${pad('#', 4)}${pad('ITEM', nameW)} QTY',
-      ...rows,
-      '```',
-      if (note.isNotEmpty) '*Note:* $note',
-      '_Store: please match this with the order in Restockk._',
-    ].join('\n');
-  }
+  /// order list for the WhatsApp group (store and outlet match it)
+  String _shareText(dynamic no, dynamic bookNo, String sender, List<(Map<String, dynamic>, double)> lines, String note) =>
+      orderShareText(
+        orderNos: [if (no != null) '#$no', if (bookNo != null) 'booking #$bookNo'].join(' · '),
+        store: Me.partyName,
+        sender: sender,
+        when: DateTime.now(),
+        lines: [
+          for (final l in lines) ('${l.$1['name']}'.trim() + (isMachine(l.$1) ? ' (booking)' : ''), widget.label(l.$1, l.$2)),
+        ],
+        note: note,
+      );
 
   Future<void> _place() async {
     setState(() {
@@ -1239,9 +1218,9 @@ class _PlacedPageState extends State<_PlacedPage> with SingleTickerProviderState
   @override
   void initState() {
     super.initState();
-    supabase.rpc('order_share_on').then((v) {
-      if (mounted && v == false) setState(() => _shareOn = false);
-    }).catchError((_) {});
+    orderShareOn().then((v) {
+      if (mounted && !v) setState(() => _shareOn = false);
+    });
   }
 
   @override
@@ -1259,17 +1238,9 @@ class _PlacedPageState extends State<_PlacedPage> with SingleTickerProviderState
     }
     setState(() => _shareErr = null);
     await Prefs.setText('sender', name);
-    final url = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(widget.share!(name))}');
-    try {
-      final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
-      if (!ok && mounted) setState(() => _shareErr = 'WhatsApp नहीं खुला · Could not open WhatsApp');
-    } catch (_) {
-      if (mounted) setState(() => _shareErr = 'WhatsApp नहीं खुला · Could not open WhatsApp');
-    }
+    final e = await openWhatsApp(widget.share!(name));
+    if (e != null && mounted) setState(() => _shareErr = e);
   }
-
-  double _part(double from, double to, [Curve c = Curves.easeOutCubic]) =>
-      c.transform(((_a.value - from) / (to - from)).clamp(0.0, 1.0));
 
   @override
   Widget build(BuildContext context) {
