@@ -1,7 +1,7 @@
 name: wrapstock
 description: "RestOK by Wrapstick Foods - store ordering, Tally link and manufacturing unit."
 publish_to: 'none'
-version: 1.0.49+49
+version: 1.0.50+50
 
 environment:
   sdk: ^3.14.0

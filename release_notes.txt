@@ -1,1 +1,1 @@
-Outlets: "Mere Orders" and its WhatsApp share now show the product names and units (they were blank).
+Owner (spice unit): removing a raw material now asks "Are you sure?" first.

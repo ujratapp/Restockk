@@ -465,9 +465,26 @@ class _UnitPageState extends State<UnitPage> {
           if (m != null)
             TextButton(
               onPressed: () async {
+                final sure = await showDialog<bool>(
+                  context: c,
+                  builder: (c2) => AlertDialog(
+                    title: Text('Remove ${m['name']}?'),
+                    content: const Text('It will no longer show in raw materials, recipes or batches.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(c2, false), child: const Text('Keep')),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(c2, true),
+                          style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+                          child: const Text('Remove')),
+                    ],
+                  ),
+                );
+                if (sure != true) return;
                 await supabase.from('unit_materials').update({'active': false}).eq('id', m['id']);
-                if (c.mounted) Navigator.pop(c, true);
+                if (c.mounted) Navigator.pop(c, null);
+                _load();
               },
+              style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
               child: const Text('Remove'),
             ),
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
