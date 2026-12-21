@@ -111,24 +111,60 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final dir = await getTemporaryDirectory();
     final ext = Platform.isWindows ? 'zip' : 'apk';
     final file = File('${dir.path}${Platform.pathSeparator}wrapstock_update_${widget.row['build']}.$ext');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+    // Resumes after a dropped connection (mobile data / Wi-Fi blips): up to 6 tries,
+    // each one continuing from the bytes already saved.
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30)
+      ..idleTimeout = const Duration(seconds: 30);
+    var got = 0, total = -1;
+    if (await file.exists()) await file.delete();
     try {
-      final req = await client.getUrl(url);
-      final res = await req.close();
-      if (res.statusCode != 200) throw 'Download failed (error ${res.statusCode})';
-      final total = res.contentLength;
-      var got = 0;
-      final sink = file.openWrite();
-      await for (final chunk in res) {
-        sink.add(chunk);
-        got += chunk.length;
-        if (total > 0 && mounted) setState(() => _progress = got / total);
+      for (var attempt = 1;; attempt++) {
+        try {
+          var u = url;
+          late HttpClientResponse res;
+          for (var hop = 0; hop < 6; hop++) {
+            final req = await client.getUrl(u);
+            req.followRedirects = false;
+            if (got > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$got-');
+            res = await req.close().timeout(const Duration(seconds: 60));
+            if (res.isRedirect && res.headers.value(HttpHeaders.locationHeader) != null) {
+              await res.drain<void>();
+              u = u.resolve(res.headers.value(HttpHeaders.locationHeader)!);
+              continue;
+            }
+            break;
+          }
+          if (got > 0 && res.statusCode == 200) {
+            got = 0; // server sent the whole file again: start the file over
+          } else if (res.statusCode != 200 && res.statusCode != 206) {
+            throw 'Download failed (error ${res.statusCode})';
+          }
+          if (total < 0) total = res.statusCode == 206 ? got + res.contentLength : res.contentLength;
+          final sink = file.openWrite(mode: got > 0 ? FileMode.append : FileMode.write);
+          try {
+            await for (final chunk in res.timeout(const Duration(seconds: 45))) {
+              sink.add(chunk);
+              got += chunk.length;
+              if (total > 0 && mounted) setState(() => _progress = got / total);
+            }
+          } finally {
+            await sink.close();
+          }
+          if (total > 0 && got < total) throw 'incomplete';
+          return file;
+        } catch (e) {
+          if (e is String && e.startsWith('Download failed')) rethrow;
+          if (attempt >= 6) {
+            throw 'The internet connection kept dropping during the download. '
+                'Move to better signal / Wi-Fi and tap Update again.';
+          }
+          await Future.delayed(Duration(seconds: 2 * attempt));
+        }
       }
-      await sink.close();
     } finally {
-      client.close();
+      client.close(force: true);
     }
-    return file;
   }
 
   Future<void> _update() async {
