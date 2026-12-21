@@ -101,7 +101,21 @@ Deno.serve(async (req) => {
     if (pages.reduce((a, p) => a + p.image.length, 0) > 12_000_000) return json({ error: 'Photos too large' }, 413);
 
     const key = Deno.env.get('GEMINI_API_KEY');
-    if (!key) return json({ error: 'Bill reader not set up (GEMINI_API_KEY missing)' }, 500);
+    if (!key) {
+      // No Google key here: let DayClose's reader (same engine, its own key) read it.
+      // Link (url + shared key) is in the private app_secrets table (service role only).
+      const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+      const { data: rows } = await admin.from('app_secrets').select('key, value').in('key', ['dayclose_reader_url', 'dayclose_reader_key']);
+      const cfg = Object.fromEntries((rows || []).map((r: { key: string; value: string }) => [r.key, r.value]));
+      if (!cfg.dayclose_reader_url || !cfg.dayclose_reader_key) return json({ error: 'Slip reader not set up yet' }, 500);
+      const r = await fetch(cfg.dayclose_reader_url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-relay-key': cfg.dayclose_reader_key },
+        body: JSON.stringify({ images: pages, prompt_hint: 'local supplier slip' }),
+      });
+      const text = await r.text();
+      return new Response(text, { status: r.status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+    }
     const model = Deno.env.get('GEMINI_MODEL') || 'gemini-flash-lite-latest';
 
     // 3. Ask Gemini. When Google says it is busy ("high demand" / overloaded), wait a little and
