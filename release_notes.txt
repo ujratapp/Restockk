@@ -1,2 +1,0 @@
-OWNER ONLY
-New "Suppliers" tab (owner only): local suppliers (Tanwar Kirana, Amjad Eggs, Milk & Paneer). Photograph a slip and it is read, checked against usual rates and added to the supplier account; record payments; "Pay now" alert when the outstanding reaches the limit.

@@ -359,6 +359,9 @@ class _SupplierLedgerPageState extends State<SupplierLedgerPage> {
                 label: Text(_dfLong.format(when)),
               ),
               TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+              const SizedBox(height: 8),
+              const Text('Also counted in the DayClose P&L as a common expense of QSR + 1 No. (month of payment).',
+                  style: TextStyle(fontSize: 12, color: Colors.black54)),
             ]),
           ),
           actions: [
@@ -606,22 +609,9 @@ class _AddSlipPageState extends State<AddSlipPage> {
   final List<_Line> _lines = [];
   final _slipNo = TextEditingController(), _written = TextEditingController(), _note = TextEditingController();
   DateTime _when = DateTime.now();
-  String? _outlet;
   bool _reading = false, _checking = false, _saving = false, _read = false;
   String? _readMsg, _readNotes, _model;
   bool? _addsUp;
-
-  List<String> get _outlets => '${widget.supplier['outlets'] ?? ''}'
-      .split(',')
-      .map((e) => e.trim())
-      .where((e) => e.isNotEmpty)
-      .toList();
-
-  @override
-  void initState() {
-    super.initState();
-    if (_outlets.length == 1) _outlet = _outlets.first;
-  }
 
   @override
   void dispose() {
@@ -730,10 +720,6 @@ class _AddSlipPageState extends State<AddSlipPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter the slip total (or its items).')));
       return;
     }
-    if (_outlets.length > 1 && _outlet == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose which outlet got the goods.')));
-      return;
-    }
     setState(() => _saving = true);
     try {
       final paths = <String>[];
@@ -750,7 +736,6 @@ class _AddSlipPageState extends State<AddSlipPage> {
           'supplier_id': widget.supplier['id'],
           'slip_date': _ymd(_when),
           'slip_no': _slipNo.text.trim(),
-          'outlet': _outlet,
           'total': total,
           'written_total': _writtenTotal,
           'items_total': _lines.isEmpty ? null : _itemsTotal,
@@ -909,10 +894,6 @@ class _AddSlipPageState extends State<AddSlipPage> {
                   child: TextField(controller: _slipNo, decoration: const InputDecoration(labelText: 'Slip no.', isDense: true)),
                 ),
               ]),
-              if (_outlets.isNotEmpty)
-                Wrap(spacing: 6, children: [
-                  for (final o in _outlets) ChoiceChip(label: Text(o), selected: _outlet == o, onSelected: (_) => setState(() => _outlet = o)),
-                ]),
               const SizedBox(height: 6),
               TextField(
                 controller: _written,

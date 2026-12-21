@@ -220,7 +220,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final notes = (widget.row['notes'] ?? '').toString().trim();
+    // update details are not shown to users (owner's choice): only the version number
+    const notes = '';
     final busy = _progress != null;
     return PopScope(
       canPop: !_required && !busy,
