@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'alert.dart';
 import 'config.dart';
 import 'items_page.dart';
+import 'local_suppliers_page.dart';
 import 'logins_page.dart';
 import 'orders_page.dart';
 import 'parties_page.dart';
@@ -371,6 +372,7 @@ class _StoreShellState extends State<StoreShell> {
   void initState() {
     super.initState();
     TallySync.instance.start(); // automatic Tally sync, if switched on for this computer
+    if (Me.realRole == 'admin' || (Me.realRole.isEmpty && Me.role == 'admin')) localSuppliersDue(); // "pay now" alerts
     cleanOldDispatchPhotos(); // bus/boxes photos older than 7 days are not needed
   }
 
@@ -383,6 +385,7 @@ class _StoreShellState extends State<StoreShell> {
       if (Platform.isWindows) (Icons.sync_alt, 'Tally', const TallyPage()),
       if (Me.role == 'admin') (Icons.key_outlined, 'Logins', const LoginsPage()),
       if (Me.role == 'admin' && Me.realRole == 'admin') (Icons.factory_outlined, 'Unit', const UnitPage()),
+      if (Me.role == 'admin' && Me.realRole == 'admin') (Icons.local_shipping_outlined, 'Suppliers', const LocalSuppliersPage()),
       (Icons.account_circle_outlined, 'Account', const AccountPage()),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;

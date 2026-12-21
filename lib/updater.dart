@@ -9,6 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'config.dart';
+import 'home.dart';
 
 // =========================================================
 // Self-update: every time WrapStock opens it checks the "app_versions" list.
@@ -48,6 +49,13 @@ Future<void> checkForUpdate(BuildContext Function() contextOf) async {
     if (row == null) return;
     final latest = (row['build'] as num).toInt();
     if (latest <= mine) return;
+    if (row['owner_only'] == true) {
+      // only the owner's phone / computer gets this one: wait until the login is known
+      for (var k = 0; k < 30 && Me.realRole.isEmpty; k++) {
+        await Future.delayed(const Duration(seconds: 1));
+      }
+      if (Me.realRole != 'admin') return;
+    }
     String? lastFail;
     if (Platform.isWindows) {
       try {
@@ -327,7 +335,11 @@ Future<Map<String, dynamic>?> _onlineRelease(String key) async {
       'version': '${j['version']}',
       'build': build.toInt(),
       'url': '$url',
-      'notes': j['notes'],
+      // first line "OWNER ONLY" = an update only for the owner's devices (outlets / store are not asked)
+      'owner_only': '${j['notes'] ?? ''}'.trimLeft().toUpperCase().startsWith('OWNER ONLY'),
+      'notes': '${j['notes'] ?? ''}'.trimLeft().toUpperCase().startsWith('OWNER ONLY')
+          ? '${j['notes']}'.trimLeft().split('\n').skip(1).join('\n').trim()
+          : j['notes'],
       'required': j['required'] == true,
     };
   } catch (_) {

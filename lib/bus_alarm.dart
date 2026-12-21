@@ -44,6 +44,27 @@ class BusAlarm {
     }
   }
 
+  /// owner: "time to pay" a local supplier
+  static Future<void> alert(int id, String title, String body) async {
+    if (!supported) return;
+    await init();
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id,
+        title,
+        body,
+        const NotificationDetails(
+          android: AndroidNotificationDetails('pay_alert', 'Supplier payments',
+              channelDescription: 'Local supplier outstanding reached its limit',
+              importance: Importance.high, priority: Priority.high),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Pay alert: $e');
+    }
+  }
+
   /// phone notification when the store changes an order's status (approved, packed, sent…)
   static Future<void> notify(Map<String, dynamic> o, String text) async {
     if (!supported) return;
