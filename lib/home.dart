@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'alert.dart';
+import 'app_lock.dart';
 import 'config.dart';
 import 'items_page.dart';
 import 'logins_page.dart';
@@ -264,6 +265,10 @@ class LogoutButton extends StatelessWidget {
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePasswordPage()));
             return;
           }
+          if (v == 'lock') {
+            appLockDialog(context);
+            return;
+          }
           final ok = await showDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
@@ -281,6 +286,7 @@ class LogoutButton extends StatelessWidget {
             const PopupMenuItem(
                 value: 'view', child: ListTile(leading: Icon(Icons.visibility_outlined), title: Text('View as…'))),
           const PopupMenuItem(value: 'pass', child: ListTile(leading: Icon(Icons.password), title: Text('Change password'))),
+          const PopupMenuItem(value: 'lock', child: ListTile(leading: Icon(Icons.fingerprint), title: Text('Fingerprint lock'))),
           const PopupMenuItem(value: 'out', child: ListTile(leading: Icon(Icons.logout), title: Text('Log out'))),
         ],
       );
@@ -335,6 +341,15 @@ class AccountPage extends StatelessWidget {
             title: const Text('Change password'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePasswordPage())),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.fingerprint),
+            title: const Text('Fingerprint lock'),
+            subtitle: const Text('Ask for the fingerprint when the app opens (this phone)'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => appLockDialog(context),
           ),
         ),
         Card(
