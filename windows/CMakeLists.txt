@@ -2,6 +2,9 @@
 cmake_minimum_required(VERSION 3.14)
 project(wrapstock LANGUAGES CXX)
 
+# local_auth_windows (fingerprint lock) still uses <experimental/coroutine>; newer Visual Studio refuses it without this.
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "wrapstock")
