@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'alert.dart';
 import 'config.dart';
 import 'items_page.dart';
-import 'local_suppliers_page.dart';
 import 'logins_page.dart';
 import 'orders_page.dart';
 import 'parties_page.dart';
@@ -17,7 +16,6 @@ import 'photos.dart' show cleanOldDispatchPhotos;
 import 'shop_page.dart';
 import 'tally_page.dart';
 import 'tally_sync.dart';
-import 'unit_page.dart';
 
 /// Who is logged in (filled after login).
 class Me {
@@ -96,9 +94,7 @@ class _HomeGateState extends State<HomeGate> {
       case 'party':
         shell = const PartyShell();
       case 'unit':
-        shell = Me.realRole == 'admin'
-            ? const UnitPage()
-            : const _Message(text: 'The manufacturing unit is used by the owner only.');
+        return const _Message(text: 'The spice unit and local suppliers are now in the separate Workship app.');
       default:
         return const _Message(text: 'This login has no access yet. Ask the owner to give you access.');
     }
@@ -187,10 +183,6 @@ Future<void> viewAsDialog(BuildContext context) async {
                     avatar: const Icon(Icons.inventory_outlined),
                     label: const Text('Packer'),
                     onPressed: () => Navigator.pop(c, ('helper', null))),
-                ActionChip(
-                    avatar: const Icon(Icons.factory_outlined),
-                    label: const Text('Manufacturing unit'),
-                    onPressed: () => Navigator.pop(c, ('unit', null))),
               ]),
               const Divider(height: 24),
               TextField(
@@ -372,7 +364,6 @@ class _StoreShellState extends State<StoreShell> {
   void initState() {
     super.initState();
     TallySync.instance.start(); // automatic Tally sync, if switched on for this computer
-    if (Me.realRole == 'admin' || (Me.realRole.isEmpty && Me.role == 'admin')) localSuppliersDue(); // "pay now" alerts
     cleanOldDispatchPhotos(); // bus/boxes photos older than 7 days are not needed
   }
 
@@ -384,8 +375,6 @@ class _StoreShellState extends State<StoreShell> {
       (Icons.storefront_outlined, 'Parties', const PartiesPage()),
       if (Platform.isWindows) (Icons.sync_alt, 'Tally', const TallyPage()),
       if (Me.role == 'admin') (Icons.key_outlined, 'Logins', const LoginsPage()),
-      if (Me.role == 'admin' && Me.realRole == 'admin') (Icons.factory_outlined, 'Unit', const UnitPage()),
-      if (Me.role == 'admin' && Me.realRole == 'admin') (Icons.local_shipping_outlined, 'Suppliers', const LocalSuppliersPage()),
       (Icons.account_circle_outlined, 'Account', const AccountPage()),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;

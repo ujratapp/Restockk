@@ -85,7 +85,7 @@ class _LoginsPageState extends State<LoginsPage> {
                 initialValue: role,
                 decoration: const InputDecoration(labelText: 'Role'),
                 items: [
-                  for (final r in ['store', 'helper', 'unit', 'admin'])
+                  for (final r in ['store', 'helper', 'admin', if (role == 'unit') 'unit'])
                     DropdownMenuItem(value: r, child: Text(roleNames[r]!)),
                 ],
                 onChanged: (v) => set(() => role = v ?? 'store'),
