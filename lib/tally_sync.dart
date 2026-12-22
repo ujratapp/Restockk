@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'config.dart';
@@ -27,7 +28,11 @@ class TallySync {
   Timer? _askTimer;
   Timer? _watchTimer;
   bool _billing = false;
-  static const every = Duration(minutes: 15); // gentle on Tally
+  // Automatic sync runs ONCE A DAY at a set time (default 8:00 PM), not every 15 minutes:
+  // reading all of Tally while people work in it was freezing Tally. "Sync now" still works any time.
+  static const defaultTime = '20:00';
+  final syncAt = ValueNotifier<String>(defaultTime); // HH:mm, shared in settings 'tally_sync_time'
+  DateTime _timeReadAt = DateTime(2000);
   static const billEvery = Duration(minutes: 2);
 
   Future<File> _flag() async => File('${(await getApplicationSupportDirectory()).path}/tally_auto.txt');
@@ -60,12 +65,48 @@ class TallySync {
     _billTimer?.cancel();
     _askTimer?.cancel();
     if (auto.value) {
-      _timer = Timer.periodic(every, (_) => syncNow());
+      _timer = Timer.periodic(const Duration(minutes: 1), (_) => _dailyCheck());
+      _dailyCheck();
       _billTimer = Timer.periodic(billEvery, (_) => sendBills());
       // "Sync now" pressed on another computer or phone: the store PC checks every 30 seconds
       _askTimer = Timer.periodic(const Duration(seconds: 30), (_) => _checkAsk());
       sendBills();
     }
+  }
+
+  Future<File> _lastDayFile() async => File('${(await getApplicationSupportDirectory()).path}/tally_last_auto.txt');
+
+  /// Load the daily sync time (shared by all computers and phones).
+  Future<void> loadSyncTime() async {
+    try {
+      final v = await _setting('tally_sync_time');
+      if (v != null && RegExp(r'^\d{1,2}:\d{2}$').hasMatch(v.trim())) syncAt.value = v.trim();
+    } catch (_) {}
+    _timeReadAt = DateTime.now();
+  }
+
+  Future<void> setSyncTime(String hhmm) async {
+    syncAt.value = hhmm;
+    await supabase.from('settings').upsert({'key': 'tally_sync_time', 'value': hhmm});
+  }
+
+  /// Every minute on the store PC: time for today's sync, and not done yet today?
+  Future<void> _dailyCheck() async {
+    if (!auto.value || busy.value || paused || _billing) return;
+    if (DateTime.now().difference(_timeReadAt) > const Duration(minutes: 10)) await loadSyncTime();
+    final parts = syncAt.value.split(':');
+    final now = DateTime.now();
+    final at = DateTime(now.year, now.month, now.day, int.tryParse(parts[0]) ?? 20, int.tryParse(parts[1]) ?? 0);
+    if (now.isBefore(at)) return;
+    final today = DateFormat('yyyy-MM-dd').format(now);
+    try {
+      final f = await _lastDayFile();
+      if (await f.exists() && (await f.readAsString()).trim() == today) return;
+      await f.writeAsString(today);
+    } catch (_) {
+      return;
+    }
+    await syncNow();
   }
 
   Future<String?> _setting(String k) async =>
@@ -139,6 +180,7 @@ class TallySync {
   Future<void> syncNow() async {
     if (busy.value || paused || _billing) return; // never two Tally jobs at the same time
     busy.value = true;
+    final started = DateTime.now();
     try {
       final url = (await supabase.from('settings').select().eq('key', 'tally_url').maybeSingle())?['value'];
       final t = Tally('${url ?? 'http://localhost:9000'}');
@@ -338,7 +380,9 @@ class TallySync {
       } catch (e) {
         done.add('TEST bills not read: ${niceError(e)}');
       }
-      status.value = 'Last sync ${timeFmt.format(DateTime.now())}  ·  ${done.join('  ·  ')}';
+      final took = DateTime.now().difference(started);
+      status.value = 'Last sync ${timeFmt.format(DateTime.now())} (took ${took.inMinutes < 1 ? '${took.inSeconds} sec' : '${took.inMinutes} min'})'
+          '  ·  ${done.join('  ·  ')}';
     } catch (e) {
       status.value = 'Sync problem ${timeFmt.format(DateTime.now())}: ${niceError(e)}';
     }

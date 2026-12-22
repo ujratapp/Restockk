@@ -45,6 +45,7 @@ class _TallyPageState extends State<TallyPage> {
   @override
   void initState() {
     super.initState();
+    TallySync.instance.loadSyncTime();
     _load();
   }
 
@@ -323,12 +324,38 @@ class _TallyPageState extends State<TallyPage> {
               ]),
               ValueListenableBuilder<bool>(
                 valueListenable: TallySync.instance.auto,
-                builder: (_, on, _) => SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Sync automatically every 15 minutes (on this computer)'),
-                  subtitle: const Text('Keep this on only on the store computer that has Tally.'),
-                  value: on,
-                  onChanged: (v) => TallySync.instance.setAuto(v),
+                builder: (_, on, _) => ValueListenableBuilder<String>(
+                  valueListenable: TallySync.instance.syncAt,
+                  builder: (_, at, _) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Sync automatically once a day at ${_time12(at)} (on this computer)'),
+                    subtitle: const Text('Keep this on only on the store computer that has Tally. '
+                        'Tally and Restockk must be open then. During the day use "Sync now" if needed.'),
+                    value: on,
+                    onChanged: (v) => TallySync.instance.setAuto(v),
+                  ),
+                ),
+              ),
+              ValueListenableBuilder<String>(
+                valueListenable: TallySync.instance.syncAt,
+                builder: (_, at, _) => TextButton.icon(
+                  onPressed: () async {
+                    final p = at.split(':');
+                    final t = await showTimePicker(
+                      context: context,
+                      initialTime: TimeOfDay(hour: int.tryParse(p[0]) ?? 20, minute: int.tryParse(p[1]) ?? 0),
+                      helpText: 'Daily Tally sync time',
+                    );
+                    if (t == null) return;
+                    final v = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+                    try {
+                      await TallySync.instance.setSyncTime(v);
+                    } catch (e) {
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+                    }
+                  },
+                  icon: const Icon(Icons.schedule),
+                  label: Text('Change time (now ${_time12(at)})'),
                 ),
               ),
               ValueListenableBuilder<String>(
@@ -659,4 +686,11 @@ class _TallyPdfTestState extends State<_TallyPdfTest> {
       ),
     );
   }
+}
+
+/// "20:00" → "8:00 PM"
+String _time12(String hhmm) {
+  final p = hhmm.split(':');
+  final h = int.tryParse(p[0]) ?? 20, m = int.tryParse(p.length > 1 ? p[1] : '0') ?? 0;
+  return '${h % 12 == 0 ? 12 : h % 12}:${m.toString().padLeft(2, '0')} ${h < 12 ? 'AM' : 'PM'}';
 }
