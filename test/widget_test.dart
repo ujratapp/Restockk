@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrapstock/auto_print.dart';
 import 'package:wrapstock/order_share.dart';
 import 'package:wrapstock/regulars.dart';
 import 'package:wrapstock/slip.dart';
@@ -50,6 +51,17 @@ void main() {
     check(p(72, 0, 0), 0, 72);
     check(p(80, 0, 10), 0, 70);
     check(p(210, 5, 5), 0, 72); // driver reports A4
+  });
+
+  test('challan prints once after approval', () {
+    final since = DateTime.utc(2026, 12, 23, 10);
+    Map<String, dynamic> o(String st, String? a, String? p) => {'status': st, 'approved_at': a, 'printed_at': p};
+    const ten = '2026-12-23T10:30:00.123456+00:00';
+    expect(needsPrint(o('approved', ten, null), since), true);
+    expect(needsPrint(o('approved', ten, '2026-12-23T10:29:00+00:00'), since), true); // printed before approval
+    expect(needsPrint(o('approved', ten, '2026-12-23T10:30:05+00:00'), since), false);
+    expect(needsPrint(o('approved', '2026-12-23T09:00:00+00:00', null), since), false); // old order
+    expect(needsPrint(o('placed', null, null), since), false);
   });
 
   testWidgets('reminder: add one product and continue', (t) async {

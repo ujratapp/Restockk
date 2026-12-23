@@ -118,20 +118,33 @@ const _printerFile = 'slip_printer.txt';
 
 Future<File> _file() async => File('${(await getApplicationSupportDirectory()).path}/$_printerFile');
 
+/// The challan printer chosen on this computer (null: none chosen yet).
+Future<Printer?> savedPrinter() async {
+  try {
+    final f = await _file();
+    final url = await f.exists() ? (await f.readAsString()).trim() : '';
+    return url.isEmpty ? null : Printer(url: url);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Straight to the printer, fitted to that printer's own print width.
+Future<bool> printSlipTo(Printer printer, Map<String, dynamic> order, List<Map<String, dynamic>> lines) async =>
+    await Printing.directPrintPdf(
+      printer: printer,
+      format: PdfPageFormat.roll80,
+      name: 'Challan ${order['order_no']}',
+      onLayout: (f) => buildSlip(order, lines, f),
+    );
+
 /// Prints the slip. On the store computer it goes straight to the chosen thermal printer
 /// (chosen once); elsewhere the normal print screen opens.
 Future<void> printSlip(BuildContext context, Map<String, dynamic> order, List<Map<String, dynamic>> lines,
     {bool choosePrinter = false}) async {
   final info = await Printing.info();
   if (info.canListPrinters && info.directPrint) {
-    Printer? printer;
-    try {
-      final f = await _file();
-      if (!choosePrinter && await f.exists()) {
-        final url = (await f.readAsString()).trim();
-        if (url.isNotEmpty) printer = Printer(url: url);
-      }
-    } catch (_) {}
+    var printer = choosePrinter ? null : await savedPrinter();
     if (printer == null) {
       if (!context.mounted) return;
       printer = await Printing.pickPrinter(context: context, title: 'Choose the thermal (80 mm) challan printer');
@@ -140,13 +153,7 @@ Future<void> printSlip(BuildContext context, Map<String, dynamic> order, List<Ma
         await (await _file()).writeAsString(printer.url);
       } catch (_) {}
     }
-    final ok = await Printing.directPrintPdf(
-      printer: printer,
-      format: PdfPageFormat.roll80,
-      name: 'Challan ${order['order_no']}',
-      onLayout: (f) => buildSlip(order, lines, f), // fitted to this printer's own print width
-    );
-    if (ok) return;
+    if (await printSlipTo(printer, order, lines)) return;
   }
   await Printing.layoutPdf(
     format: PdfPageFormat.roll80,

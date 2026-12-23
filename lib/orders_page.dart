@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'alert.dart';
+import 'auto_print.dart';
 import 'prefs.dart';
 import 'time_keypad.dart';
 import 'config.dart';
@@ -404,6 +405,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     super.initState();
     Prefs.hindi.addListener(_hindiChanged);
     _load();
+    _loadPrint();
   }
 
   void _hindiChanged() {
@@ -596,6 +598,33 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         await supabase.rpc('booking_paid', params: {'p_id': widget.orderId, 'p_paid': false});
       }, 'Payment mark removed.');
 
+  bool _autoOn = false, _hasPrinter = false;
+  Future<void> _loadPrint() async {
+    if (!Platform.isWindows) return;
+    final on = await AutoPrint.instance.isOn();
+    final p = await savedPrinter();
+    if (!mounted) return;
+    setState(() {
+      _autoOn = on;
+      _hasPrinter = p != null;
+    });
+  }
+
+  Future<void> _choosePrinter() async {
+    await _print(choose: true);
+    // start from now: a newly chosen printer must not print the whole day's orders
+    if (await AutoPrint.instance.isOn()) await AutoPrint.instance.setOn(true);
+    await _loadPrint();
+  }
+
+  String get _printHint => !Platform.isWindows
+      ? 'Approved. The store computer prints the challan.'
+      : !_autoOn
+          ? 'Approved. The packer can start packing.'
+          : _hasPrinter
+              ? 'Approved. Printing the challan.'
+              : 'Approved. To print the challan, choose the printer from the ⋮ menu.';
+
   Future<void> _approve() => _run(() async {
         await supabase.rpc('approve_order', params: {
           'p_id': widget.orderId,
@@ -604,7 +633,9 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           ],
           'p_note': _note.text,
         });
-      }, 'Approved. The packer can start packing.');
+        // the challan: at once from this computer; approved on a phone, the store computer prints it
+        AutoPrint.instance.check();
+      }, _printHint);
 
   Future<void> _saveChanges() => _run(() async {
         await supabase.rpc('change_order', params: {
@@ -859,10 +890,13 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           if (o != null && _staff)
             PopupMenuButton<String>(
               onSelected: (v) {
-                if (v == 'printer') _print(choose: true);
+                if (v == 'printer') _choosePrinter();
+                if (v == 'auto') AutoPrint.instance.setOn(!_autoOn).then((_) => _loadPrint());
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'printer', child: Text('Choose challan printer')),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'printer', child: Text('Choose challan printer')),
+                if (Platform.isWindows)
+                  CheckedPopupMenuItem(value: 'auto', checked: _autoOn, child: const Text('Print challan on approval')),
               ],
             ),
         ],

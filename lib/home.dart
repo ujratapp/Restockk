@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'alert.dart';
+import 'auto_print.dart';
 import 'app_lock.dart';
 import 'config.dart';
 import 'items_page.dart';
@@ -378,6 +379,7 @@ class _StoreShellState extends State<StoreShell> {
   @override
   void initState() {
     super.initState();
+    AutoPrint.instance.start(); // challan on approval, where a printer was chosen
     TallySync.instance.start(); // automatic Tally sync, if switched on for this computer
     cleanOldDispatchPhotos(); // bus/boxes photos older than 7 days are not needed
   }
