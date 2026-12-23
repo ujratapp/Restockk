@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrapstock/order_share.dart';
 import 'package:wrapstock/regulars.dart';
+import 'package:wrapstock/slip.dart';
+import 'package:pdf/pdf.dart';
 
 Map<String, dynamic> line(int? seq, String name) => {'seq': seq, 'items': {'name': name}};
 RegularLine reg(String name, String hi, double units, String label) =>
@@ -30,6 +32,24 @@ void main() {
     expect(usualUnits(24, 1), 24);
     expect(usualUnits(3, 2), 4);
     expect(usualUnits(0, 2), 2);
+  });
+
+  test('challan stays inside the 72 mm a thermal printer can print', () {
+    const mm = PdfPageFormat.mm;
+    PdfPageFormat p(double w, double l, double r) => PdfPageFormat(w * mm, 500, marginLeft: l * mm, marginRight: r * mm);
+    void check(PdfPageFormat? printer, double from, double to) {
+      final f = slipFormat(printer);
+      expect(f.marginLeft / mm, greaterThanOrEqualTo(from));
+      expect((f.width - f.marginRight) / mm, lessThanOrEqualTo(to - 2));
+      expect(f.availableWidth / mm, greaterThan(60));
+    }
+
+    check(null, 0, 72);
+    check(p(80, 0, 0), 0, 72); // driver says it can print the whole paper
+    check(p(80, 4, 4), 4, 76); // driver reports its real margins
+    check(p(72, 0, 0), 0, 72);
+    check(p(80, 0, 10), 0, 70);
+    check(p(210, 5, 5), 0, 72); // driver reports A4
   });
 
   testWidgets('reminder: add one product and continue', (t) async {

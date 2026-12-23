@@ -10,9 +10,25 @@ import 'package:printing/printing.dart';
 
 import 'config.dart';
 
+/// Page for the 80 mm roll. Thermal printers print only about 72 mm of the paper, so everything must
+/// stay inside that. [printer] = what the chosen printer reports (paper size and its own margins).
+PdfPageFormat slipFormat([PdfPageFormat? printer]) {
+  const mm = PdfPageFormat.mm;
+  const paper = 80 * mm, printable = 72 * mm, gapLeft = 1.5 * mm, gapRight = 3 * mm;
+  var from = 0.0, to = printable;
+  // only trust sizes that look like an 80 mm roll (some drivers report A4)
+  if (printer != null && printer.width > 65 * mm && printer.width < 90 * mm) {
+    from = printer.marginLeft.clamp(0, 6 * mm).toDouble();
+    final w = printer.width - printer.marginLeft - printer.marginRight;
+    to = from + (w > 60 * mm && w < printable ? w : printable);
+  }
+  return PdfPageFormat(paper, double.infinity,
+      marginLeft: from + gapLeft, marginRight: paper - to + gapRight, marginTop: 2, marginBottom: 14);
+}
+
 /// 80 mm DELIVERY CHALLAN: goes in the box with the goods so the outlet can check them.
 /// Only item names and quantities (no prices). Quantity = what was actually packed.
-Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic>> lines) async {
+Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic>> lines, [PdfPageFormat? printer]) async {
   final doc = pw.Document();
   pw.MemoryImage? logo;
   try {
@@ -20,33 +36,33 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
   } catch (_) {}
   final party = (order['parties'] is Map ? order['parties']['name'] : '') ?? '';
   final placed = DateTime.tryParse('${order['placed_at']}')?.toLocal();
-  final packed = DateTime.tryParse('${order['packed_at'] ?? ''}')?.toLocal() ?? DateTime.now();
+  final packed = DateTime.tryParse('${order['packed_at'] ?? ''}')?.toLocal();
   final shown = lines.where((l) => n(l['qty']) > 0).toList();
   final storeNote = '${order['store_note'] ?? ''}'.trim();
   final boxes = order['boxes'];
-  pw.TextStyle st(double size, {bool bold = false}) =>
-      pw.TextStyle(fontSize: size, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
+  // always bold: thermal printers break up thin letters
+  pw.TextStyle st(double size) => pw.TextStyle(fontSize: size, fontWeight: pw.FontWeight.bold);
   double sent(Map<String, dynamic> l) =>
       l['packed_qty'] != null && n(l['packed_qty']) < n(l['qty']) ? n(l['packed_qty']) : n(l['qty']);
 
   doc.addPage(pw.Page(
-    pageFormat: PdfPageFormat.roll80.copyWith(marginLeft: 8, marginRight: 8, marginTop: 6, marginBottom: 14),
+    pageFormat: slipFormat(printer),
     build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
       if (logo != null) pw.Center(child: pw.Image(logo, width: 150)),
       if (logo != null) pw.SizedBox(height: 4),
-      pw.Text(appName.toUpperCase(), textAlign: pw.TextAlign.center, style: st(12, bold: true)),
-      pw.Text(appTagline, textAlign: pw.TextAlign.center, style: st(7)),
+      pw.Text(appName.toUpperCase(), textAlign: pw.TextAlign.center, style: st(12)),
+      pw.Text(appTagline, textAlign: pw.TextAlign.center, style: st(8.5)),
       pw.SizedBox(height: 3),
-      pw.Text('DELIVERY CHALLAN', textAlign: pw.TextAlign.center, style: st(10, bold: true)),
+      pw.Text('DELIVERY CHALLAN', textAlign: pw.TextAlign.center, style: st(10)),
       pw.SizedBox(height: 4),
-      pw.Text('ORDER #${order['order_no']}', textAlign: pw.TextAlign.center, style: st(18, bold: true)),
+      pw.Text('ORDER #${order['order_no']}', textAlign: pw.TextAlign.center, style: st(18)),
       pw.Text(
         [
           if (placed != null) 'Ordered ${timeFmt.format(placed)}',
-          'Packed ${timeFmt.format(packed)}',
-        ].join('   '),
+          if (packed != null) 'Packed ${timeFmt.format(packed)}',
+        ].join('\n'),
         textAlign: pw.TextAlign.center,
-        style: st(7.5),
+        style: st(9),
       ),
       pw.SizedBox(height: 6),
       pw.Container(
@@ -54,39 +70,39 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
         decoration: const pw.BoxDecoration(
           border: pw.Border(top: pw.BorderSide(width: 1), bottom: pw.BorderSide(width: 1)),
         ),
-        child: pw.Text('$party', textAlign: pw.TextAlign.center, style: st(14, bold: true)),
+        child: pw.Text('$party', textAlign: pw.TextAlign.center, style: st(14)),
       ),
       pw.SizedBox(height: 4),
       pw.Row(children: [
-        pw.SizedBox(width: 16, child: pw.Text('#', style: st(8, bold: true))),
-        pw.Expanded(child: pw.Text('ITEM', style: st(8, bold: true))),
-        pw.Text('QTY', style: st(8, bold: true)),
+        pw.SizedBox(width: 18, child: pw.Text('#', style: st(9))),
+        pw.Expanded(child: pw.Text('ITEM', style: st(9))),
+        pw.Text('QTY', style: st(9)),
       ]),
       pw.Divider(height: 4, thickness: 0.5),
       for (var k = 0; k < shown.length; k++)
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(vertical: 2.5),
           child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.SizedBox(width: 16, child: pw.Text('${shown[k]['no'] ?? k + 1}', style: st(9))),
+            pw.SizedBox(width: 18, child: pw.Text('${shown[k]['no'] ?? k + 1}', style: st(11))),
             pw.Expanded(
               child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                pw.Text('${shown[k]['items']?['name'] ?? ''}', style: st(10)),
+                pw.Text('${shown[k]['items']?['name'] ?? ''}', style: st(11)),
                 if (sent(shown[k]) < n(shown[k]['qty']))
-                  pw.Text('Short: ${qty(n(shown[k]['qty']) - sent(shown[k]))} less than ordered', style: st(7.5)),
+                  pw.Text('Short: ${qty(n(shown[k]['qty']) - sent(shown[k]))} less than ordered', style: st(8.5)),
               ]),
             ),
             pw.SizedBox(width: 6),
-            pw.Text('${qty(sent(shown[k]))} ${shown[k]['items']?['outlet_unit'] ?? shown[k]['items']?['unit'] ?? ''}', style: st(10, bold: true)),
+            pw.Text('${qty(sent(shown[k]))} ${shown[k]['items']?['outlet_unit'] ?? shown[k]['items']?['unit'] ?? ''}', style: st(11)),
           ]),
         ),
       pw.Divider(height: 6, thickness: 0.5),
       pw.Row(children: [
-        pw.Expanded(child: pw.Text('${shown.length} items', style: st(9, bold: true))),
-        if (boxes != null) pw.Text('$boxes box(es)', style: st(9, bold: true)),
+        pw.Expanded(child: pw.Text('${shown.length} items', style: st(9))),
+        if (boxes != null) pw.Text('$boxes box(es)', style: st(9)),
       ]),
-      if (storeNote.isNotEmpty) ...[pw.SizedBox(height: 4), pw.Text('Note: $storeNote', style: st(8))],
+      if (storeNote.isNotEmpty) ...[pw.SizedBox(height: 4), pw.Text('Note: $storeNote', style: st(9))],
       pw.SizedBox(height: 4),
-      pw.Text('The bill for this order comes separately.', style: st(7)),
+      pw.Text('The bill for this order comes separately.', style: st(8.5)),
       pw.SizedBox(height: 14),
       pw.Text('Packed by: ${order['packed_by'] ?? '____________________'}', style: st(9)),
       pw.SizedBox(height: 14),
@@ -106,7 +122,6 @@ Future<File> _file() async => File('${(await getApplicationSupportDirectory()).p
 /// (chosen once); elsewhere the normal print screen opens.
 Future<void> printSlip(BuildContext context, Map<String, dynamic> order, List<Map<String, dynamic>> lines,
     {bool choosePrinter = false}) async {
-  final bytes = await buildSlip(order, lines);
   final info = await Printing.info();
   if (info.canListPrinters && info.directPrint) {
     Printer? printer;
@@ -129,13 +144,13 @@ Future<void> printSlip(BuildContext context, Map<String, dynamic> order, List<Ma
       printer: printer,
       format: PdfPageFormat.roll80,
       name: 'Challan ${order['order_no']}',
-      onLayout: (_) async => bytes,
+      onLayout: (f) => buildSlip(order, lines, f), // fitted to this printer's own print width
     );
     if (ok) return;
   }
   await Printing.layoutPdf(
     format: PdfPageFormat.roll80,
     name: 'Challan ${order['order_no']}',
-    onLayout: (_) async => bytes,
+    onLayout: (_) => buildSlip(order, lines),
   );
 }
