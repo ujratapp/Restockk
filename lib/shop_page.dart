@@ -371,16 +371,17 @@ class _ShopPageState extends State<ShopPage> {
 
   /// "aaj Mayonaise nahin chahiye?": regular products that are due but not in this order.
   /// Each product is asked once a day. Returns false if the outlet closed it to stay in the shop.
+  static String get _today => DateTime.now().toIso8601String().substring(0, 10);
+  static String _mark(Map<String, dynamic> i) => '${Me.partyId}|${key(i)}';
   Future<bool> _remind() async {
     if (_cart.keys.every((id) => _item(id) == null || isMachine(_item(id)!))) return true; // only a machine booking
-    final day = DateTime.now().toIso8601String().substring(0, 10);
-    String mark(Map<String, dynamic> i) => '${Me.partyId}|${key(i)}';
+    final day = _today;
     final missing = <RegularLine>[];
     for (final r in _regulars) {
       for (final i in _items) {
         if (key(i) != r.product || !shopVisible(i) || isMachine(i)) continue;
         if (_cart.keys.any((id) => _item(id) != null && key(_item(id)!) == r.product)) break;
-        if (_asked[mark(i)] == day) break;
+        if (_asked[_mark(i)] == day) break;
         final units = usualUnits(r.usualQty, stepOf(i));
         missing.add(RegularLine(item: i, hindi: hiOf(i), units: units, label: label(i, units)));
         break;
@@ -389,7 +390,7 @@ class _ShopPageState extends State<ShopPage> {
     }
     if (missing.isEmpty) return true;
     for (final m in missing) {
-      _asked[mark(m.item)] = day;
+      _asked[_mark(m.item)] = day;
     }
     final add = await askRegulars(context, missing);
     if (add == null) return false;
@@ -418,6 +419,10 @@ class _ShopPageState extends State<ShopPage> {
       ),
     );
     if (placed != null) {
+      for (final id in _cart.keys) {
+        final i = _item(id);
+        if (i != null) _asked[_mark(i)] = _today; // ordered today: no reminder in a second order
+      }
       setState(() {
         _cart.clear();
         _draft.clear();
