@@ -10,20 +10,24 @@ import 'package:printing/printing.dart';
 
 import 'config.dart';
 
+/// Last lines of every challan.
+const challanChecker = 'KTC Store', challanMobile = '9116374740';
+
 /// Page for the 80 mm roll. Thermal printers print only about 72 mm of the paper, so everything must
 /// stay inside that. [printer] = what the chosen printer reports (paper size and its own margins).
 PdfPageFormat slipFormat([PdfPageFormat? printer]) {
   const mm = PdfPageFormat.mm;
   const paper = 80 * mm, printable = 72 * mm, gapLeft = 1.5 * mm, gapRight = 3 * mm;
-  var from = 0.0, to = printable;
+  var from = 0.0, to = printable, top = 0.0;
   // only trust sizes that look like an 80 mm roll (some drivers report A4)
   if (printer != null && printer.width > 65 * mm && printer.width < 90 * mm) {
     from = printer.marginLeft.clamp(0, 6 * mm).toDouble();
+    top = printer.marginTop.clamp(0, 6 * mm).toDouble(); // the printer can not print above this
     final w = printer.width - printer.marginLeft - printer.marginRight;
     to = from + (w > 60 * mm && w < printable ? w : printable);
   }
   return PdfPageFormat(paper, double.infinity,
-      marginLeft: from + gapLeft, marginRight: paper - to + gapRight, marginTop: 2, marginBottom: 14);
+      marginLeft: from + gapLeft, marginRight: paper - to + gapRight, marginTop: top + 1, marginBottom: 6);
 }
 
 /// 80 mm DELIVERY CHALLAN: goes in the box with the goods so the outlet can check them.
@@ -48,14 +52,14 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
   doc.addPage(pw.Page(
     pageFormat: slipFormat(printer),
     build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      if (logo != null) pw.Center(child: pw.Image(logo, width: 150)),
-      if (logo != null) pw.SizedBox(height: 4),
-      pw.Text(appName.toUpperCase(), textAlign: pw.TextAlign.center, style: st(12)),
-      pw.Text(appTagline, textAlign: pw.TextAlign.center, style: st(8.5)),
-      pw.SizedBox(height: 3),
-      pw.Text('DELIVERY CHALLAN', textAlign: pw.TextAlign.center, style: st(10)),
-      pw.SizedBox(height: 4),
-      pw.Text('ORDER #${order['order_no']}', textAlign: pw.TextAlign.center, style: st(18)),
+      if (logo != null) pw.Center(child: pw.Image(logo, width: 88)),
+      if (logo != null) pw.SizedBox(height: 2),
+      pw.Text(appName.toUpperCase(), textAlign: pw.TextAlign.center, style: st(10)),
+      pw.Text(appTagline, textAlign: pw.TextAlign.center, style: st(7.5)),
+      pw.SizedBox(height: 1),
+      pw.Text('DELIVERY CHALLAN', textAlign: pw.TextAlign.center, style: st(9)),
+      pw.SizedBox(height: 1),
+      pw.Text('ORDER #${order['order_no']}', textAlign: pw.TextAlign.center, style: st(14.5)),
       pw.Text(
         [
           if (placed != null) 'Ordered ${timeFmt.format(placed)}',
@@ -64,13 +68,13 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
         textAlign: pw.TextAlign.center,
         style: st(9),
       ),
-      pw.SizedBox(height: 6),
+      pw.SizedBox(height: 3),
       pw.Container(
-        padding: const pw.EdgeInsets.symmetric(vertical: 4),
+        padding: const pw.EdgeInsets.symmetric(vertical: 2),
         decoration: const pw.BoxDecoration(
           border: pw.Border(top: pw.BorderSide(width: 1), bottom: pw.BorderSide(width: 1)),
         ),
-        child: pw.Text('$party', textAlign: pw.TextAlign.center, style: st(14)),
+        child: pw.Text('$party', textAlign: pw.TextAlign.center, style: st(12.5)),
       ),
       pw.SizedBox(height: 4),
       pw.Row(children: [
@@ -81,7 +85,7 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
       pw.Divider(height: 4, thickness: 0.5),
       for (var k = 0; k < shown.length; k++)
         pw.Padding(
-          padding: const pw.EdgeInsets.symmetric(vertical: 2.5),
+          padding: const pw.EdgeInsets.symmetric(vertical: 1.5),
           child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.SizedBox(width: 18, child: pw.Text('${shown[k]['no'] ?? k + 1}', style: st(11))),
             pw.Expanded(
@@ -103,12 +107,13 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
       if (storeNote.isNotEmpty) ...[pw.SizedBox(height: 4), pw.Text('Note: $storeNote', style: st(9))],
       pw.SizedBox(height: 4),
       pw.Text('The bill for this order comes separately.', style: st(8.5)),
-      pw.SizedBox(height: 14),
-      pw.Text('Packed by: ${order['packed_by'] ?? '____________________'}', style: st(9)),
-      pw.SizedBox(height: 14),
-      pw.Text('Received by: ____________________', style: st(9)),
-      pw.SizedBox(height: 4),
-      pw.Text('Date: ______________', style: st(9)),
+      if ('${order['packed_by'] ?? ''}'.trim().isNotEmpty) ...[
+        pw.SizedBox(height: 3),
+        pw.Text('Packed by: ${order['packed_by']}', style: st(9)),
+      ],
+      pw.Divider(height: 7, thickness: 0.5),
+      pw.Text('Checked and Verified by - $challanChecker', textAlign: pw.TextAlign.center, style: st(9)),
+      pw.Text('Mobile: $challanMobile', textAlign: pw.TextAlign.center, style: st(9)),
     ]),
   ));
   return doc.save();
