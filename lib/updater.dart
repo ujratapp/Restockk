@@ -240,10 +240,15 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         try {
           await target.delete();
         } catch (_) {
-          final old = File('${target.path}.old');
-          try {
-            if (await old.exists()) await old.delete();
-          } catch (_) {}
+          // a "*.old" from the last update can still be in use by a second open window: take a new name
+          var old = File('${target.path}.old');
+          for (var k = 2; await old.exists() && k < 50; k++) {
+            try {
+              await old.delete();
+            } catch (_) {
+              old = File('${target.path}.$k.old');
+            }
+          }
           await target.rename(old.path); // allowed even while in use
         }
       }
