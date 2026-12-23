@@ -78,7 +78,7 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
     try {
       _orders = List<Map<String, dynamic>>.from(await supabase
           .from('orders')
-          .select('*, order_lines(item_id, qty_ordered, qty, rate, amount, items(name, unit, outlet_unit))')
+          .select('*, order_lines(*, items(name, unit, outlet_unit))')
           .order('placed_at', ascending: false)
           .limit(100));
       // outlets can't read the items table: fill in names and units of their own items
@@ -94,6 +94,12 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
             }
           }
         } catch (_) {}
+      }
+      // the goods in the sequence in which they were chosen (list and WhatsApp share)
+      for (final o in _orders) {
+        final ls = List<Map<String, dynamic>>.from(o['order_lines'] as List? ?? []);
+        sortAsChosen(ls);
+        o['order_lines'] = ls;
       }
       _error = null;
       BusAlarm.sync(_orders);

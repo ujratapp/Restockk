@@ -11,6 +11,7 @@ import 'time_keypad.dart';
 import 'config.dart';
 import 'home.dart';
 import 'opening_page.dart';
+import 'order_share.dart' show sortAsChosen;
 import 'photos.dart';
 import 'slip.dart';
 import 'tally_sync.dart';
@@ -435,8 +436,8 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           supabase.from('order_invoices').select('*, firms(name)').eq('order_id', widget.orderId),
       ]);
       _order = Map<String, dynamic>.from(res[0] as Map);
-      _lines = List<Map<String, dynamic>>.from(res[1] as List)
-        ..sort((a, b) => '${a['items']?['name']}'.compareTo('${b['items']?['name']}'));
+      _lines = List<Map<String, dynamic>>.from(res[1] as List);
+      sortAsChosen(_lines); // same sequence and numbers as the outlet's WhatsApp list
       _invoices = widget.helper ? [] : List<Map<String, dynamic>>.from(res[2] as List);
       if (_canSwap) {
         try {
@@ -1034,7 +1035,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     final Widget info = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Flexible(
-                child: Text(packName(it),
+                child: Text('${l['no']}. ${packName(it)}',
                     style: TextStyle(
                       fontSize: Prefs.hindi.value ? 18 : null,
                       fontWeight: FontWeight.w600,

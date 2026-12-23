@@ -67,7 +67,7 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(vertical: 2.5),
           child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.SizedBox(width: 16, child: pw.Text('${k + 1}', style: st(9))),
+            pw.SizedBox(width: 16, child: pw.Text('${shown[k]['no'] ?? k + 1}', style: st(9))),
             pw.Expanded(
               child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                 pw.Text('${shown[k]['items']?['name'] ?? ''}', style: st(10)),

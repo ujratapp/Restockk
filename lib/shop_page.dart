@@ -9,6 +9,7 @@ import 'home.dart';
 import 'order_share.dart';
 import 'photos.dart';
 import 'prefs.dart';
+import 'regulars.dart';
 import 'voice_match.dart';
 
 // "soft sky & sand" colours (names kept from the first look)
@@ -51,6 +52,8 @@ class _ShopPageState extends State<ShopPage> {
   Map<String, int> _usual = {}; // product -> times bought in the last 3 months
   Map<String, int> _box = {}; // product -> units in one box
   Map<String, String> _hi = {}; // product -> Hindi name
+  List<Regular> _regulars = []; // bought regularly and due again now
+  static final Map<String, String> _asked = {}; // outlet + product -> day of the reminder (once a day)
   Map<String, (double, String)> _pack = {}; // product -> sold only in packets: (units in one, name)
   final _search = TextEditingController();
   final _pages = PageController(viewportFraction: .94);
@@ -105,6 +108,13 @@ class _ShopPageState extends State<ShopPage> {
         };
       } catch (_) {
         _usual = {};
+      }
+      try {
+        _regulars = [
+          for (final r in List<Map<String, dynamic>>.from(await supabase.rpc('my_regulars') as List)) Regular.of(r),
+        ];
+      } catch (_) {
+        _regulars = []; // database update 32 not run yet
       }
       try {
         final ex = List<Map<String, dynamic>>.from(await supabase.rpc('item_extras') as List);
@@ -359,7 +369,38 @@ class _ShopPageState extends State<ShopPage> {
     );
   }
 
+  /// "aaj Mayonaise nahin chahiye?": regular products that are due but not in this order.
+  /// Each product is asked once a day. Returns false if the outlet closed it to stay in the shop.
+  Future<bool> _remind() async {
+    if (_cart.keys.every((id) => _item(id) == null || isMachine(_item(id)!))) return true; // only a machine booking
+    final day = DateTime.now().toIso8601String().substring(0, 10);
+    String mark(Map<String, dynamic> i) => '${Me.partyId}|${key(i)}';
+    final missing = <RegularLine>[];
+    for (final r in _regulars) {
+      for (final i in _items) {
+        if (key(i) != r.product || !shopVisible(i) || isMachine(i)) continue;
+        if (_cart.keys.any((id) => _item(id) != null && key(_item(id)!) == r.product)) break;
+        if (_asked[mark(i)] == day) break;
+        final units = usualUnits(r.usualQty, stepOf(i));
+        missing.add(RegularLine(item: i, hindi: hiOf(i), units: units, label: label(i, units)));
+        break;
+      }
+      if (missing.length == 8) break;
+    }
+    if (missing.isEmpty) return true;
+    for (final m in missing) {
+      _asked[mark(m.item)] = day;
+    }
+    final add = await askRegulars(context, missing);
+    if (add == null) return false;
+    for (final m in add) {
+      _setCart('${m.item['id']}', m.units);
+    }
+    return true;
+  }
+
   Future<void> _openReview() async {
+    if (!await _remind() || !mounted) return;
     final placed = await Navigator.push<String>(
       context,
       MaterialPageRoute(

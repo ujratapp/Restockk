@@ -45,6 +45,23 @@ class PackSizes {
   }
 }
 
+/// Goods in the sequence in which the outlet chose them (same as the WhatsApp message), and their
+/// number in the list as l['no']. Two brands of one split product share the number.
+void sortAsChosen(List<Map<String, dynamic>> lines) {
+  String name(Map<String, dynamic> l) => '${(l['items'] as Map?)?['name'] ?? ''}';
+  lines.sort((a, b) {
+    final c = n(a['seq']).compareTo(n(b['seq']));
+    return c != 0 ? c : name(a).compareTo(name(b));
+  });
+  var no = 0;
+  dynamic last;
+  for (final l in lines) {
+    if (l['seq'] == null || l['seq'] != last) no++;
+    last = l['seq'];
+    l['no'] = no;
+  }
+}
+
 /// the message: header lines, then a monospace table (WhatsApp ``` block) so the columns line up
 String orderShareText({
   required String orderNos,
