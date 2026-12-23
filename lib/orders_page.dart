@@ -714,10 +714,8 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         'p_id': widget.orderId,
         'p_boxes': int.tryParse(boxes.text.trim()) ?? 0,
       });
-      await _load();
-      // the challan goes in the box: printed straight away on the store computer
-      if (mounted && Platform.isWindows) await _print();
-    }, Platform.isWindows ? 'Packed. Challan sent to the printer.' : 'Packed. Print the challan from the 🖨 button.');
+      // no second challan here (saves paper): it was printed on approval
+    }, 'Packed. For a challan with boxes and short items, use the 🖨 button.');
   }
 
   Future<void> _dispatch() async {

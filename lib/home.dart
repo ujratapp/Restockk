@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'alert.dart';
 import 'auto_print.dart';
 import 'app_lock.dart';
+import 'app_version.dart';
 import 'config.dart';
 import 'items_page.dart';
 import 'logins_page.dart';
@@ -43,12 +44,24 @@ class HomeGate extends StatefulWidget {
 class _HomeGateState extends State<HomeGate> {
   bool _loading = true;
   String? _error;
+  Timer? _seen;
+  late final AppLifecycleListener _life;
 
   @override
   void initState() {
     super.initState();
     Me.reloadHome = _load;
     _load();
+    // which version this device uses, for the owner's list (sent at most once an hour)
+    _life = AppLifecycleListener(onResume: reportVersion);
+    _seen = Timer.periodic(const Duration(hours: 3), (_) => reportVersion());
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    _seen?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -71,6 +84,7 @@ class _HomeGateState extends State<HomeGate> {
       Me.acting = me['acting'] == true;
       Me.realRole = '${me['real_role'] ?? ''}';
       TallySync.instance.paused = Me.acting;
+      reportVersion();
     } catch (e) {
       _error = niceError(e);
     }
@@ -289,6 +303,8 @@ class LogoutButton extends StatelessWidget {
           const PopupMenuItem(value: 'pass', child: ListTile(leading: Icon(Icons.password), title: Text('Change password'))),
           const PopupMenuItem(value: 'lock', child: ListTile(leading: Icon(Icons.fingerprint), title: Text('Fingerprint lock'))),
           const PopupMenuItem(value: 'out', child: ListTile(leading: Icon(Icons.logout), title: Text('Log out'))),
+          const PopupMenuItem(
+              enabled: false, height: 32, child: Center(child: VersionText(style: TextStyle(fontSize: 12.5, color: Colors.black54)))),
         ],
       );
 }
@@ -336,6 +352,16 @@ class AccountPage extends StatelessWidget {
               onTap: () => viewAsDialog(context),
             ),
           ),
+        if (Me.realRole == 'admin' && !Me.acting)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.system_update_alt),
+              title: const Text('App versions'),
+              subtitle: const Text('Which version the store and each outlet is using'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppVersionsPage())),
+            ),
+          ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.password),
@@ -360,6 +386,8 @@ class AccountPage extends StatelessWidget {
             onTap: () => _logout(context),
           ),
         ),
+        const SizedBox(height: 16),
+        Center(child: VersionText(style: TextStyle(color: Colors.grey.shade700))),
       ]),
     );
   }

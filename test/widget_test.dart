@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrapstock/app_version.dart';
 import 'package:wrapstock/auto_print.dart';
 import 'package:wrapstock/order_share.dart';
 import 'package:wrapstock/regulars.dart';
@@ -73,6 +74,28 @@ void main() {
     expect(needsPrint(o('approved', ten, '2026-12-23T10:30:05+00:00'), since), false);
     expect(needsPrint(o('approved', '2026-12-23T09:00:00+00:00', null), since), false); // old order
     expect(needsPrint(o('placed', null, null), since), false);
+  });
+
+  final versionRows = [
+    {'user_id': 'a', 'role': 'party', 'name': 'Churu Wrapstick', 'platform': 'android', 'build': 60, 'seen_at': '2026-12-24T05:00:00Z'},
+    {'user_id': 'b', 'role': 'party', 'name': 'Malsisar Wrapstick', 'platform': 'android', 'build': 60, 'seen_at': '2026-12-20T05:00:00Z'},
+    {'user_id': 'b', 'role': 'party', 'name': 'Malsisar Wrapstick', 'platform': 'android', 'build': 61, 'seen_at': '2026-12-24T06:00:00Z'},
+    {'user_id': 'c', 'role': 'party', 'name': 'Sikar Wrapstick', 'platform': null, 'build': null, 'seen_at': null},
+    {'user_id': 'd', 'role': 'store', 'name': 'Store', 'platform': 'windows', 'build': 61, 'seen_at': '2026-12-24T06:00:00Z'},
+  ];
+
+  test('versions: store first, then old, not seen, updated outlets', () {
+    final l = groupVersions(versionRows, 61);
+    expect([for (final x in l) '${x.name} ${x.build}'], ['Store 61', 'Churu Wrapstick 60', 'Sikar Wrapstick 0', 'Malsisar Wrapstick 61']);
+  });
+
+  testWidgets('versions list on a phone', (t) async {
+    t.view.physicalSize = const Size(360, 780);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: VersionList(rows: groupVersions(versionRows, 61), latest: 61))));
+    expect(find.text('2 updated  ·  1 on an old version  ·  1 not seen yet'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('reminder: add one product and continue', (t) async {
