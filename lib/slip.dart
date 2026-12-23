@@ -82,7 +82,7 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
         pw.Expanded(child: pw.Text('ITEM', style: st(9))),
         pw.Text('QTY', style: st(9)),
       ]),
-      pw.Divider(height: 4, thickness: 0.5),
+      pw.Divider(height: 4, thickness: 1),
       for (var k = 0; k < shown.length; k++)
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(vertical: 1.5),
@@ -99,9 +99,9 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
             pw.Text('${qty(sent(shown[k]))} ${shown[k]['items']?['outlet_unit'] ?? shown[k]['items']?['unit'] ?? ''}', style: st(11)),
           ]),
         ),
-      pw.Divider(height: 6, thickness: 0.5),
+      pw.Divider(height: 6, thickness: 1),
       pw.Row(children: [
-        pw.Expanded(child: pw.Text('${shown.length} items', style: st(9))),
+        pw.Expanded(child: pw.Text('${shown.length} ${shown.length == 1 ? 'item' : 'items'}', style: st(9))),
         if (boxes != null) pw.Text('$boxes box(es)', style: st(9)),
       ]),
       if (storeNote.isNotEmpty) ...[pw.SizedBox(height: 4), pw.Text('Note: $storeNote', style: st(9))],
@@ -111,7 +111,7 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
         pw.SizedBox(height: 3),
         pw.Text('Packed by: ${order['packed_by']}', style: st(9)),
       ],
-      pw.Divider(height: 7, thickness: 0.5),
+      pw.Divider(height: 7, thickness: 1),
       pw.Text('Checked and Verified by - $challanChecker', textAlign: pw.TextAlign.center, style: st(9)),
       pw.Text('Mobile: $challanMobile', textAlign: pw.TextAlign.center, style: st(9)),
     ]),
@@ -134,13 +134,60 @@ Future<Printer?> savedPrinter() async {
   }
 }
 
+/// Thermal printers have only black dots, 203 per inch: grey letter edges come out rough and broken.
+/// This turns the slip into a picture of exactly those dots, pure black and white.
+const _dpi = 203.0, _over = 2; // drawn at double size first, for smooth shapes
+
+Future<Uint8List> crispSlip(Uint8List slip) async {
+  try {
+    final doc = pw.Document();
+    await for (final page in Printing.raster(slip, dpi: _dpi * _over)) {
+      final d = toDots(page.pixels, page.width, page.height, _over);
+      addDotsPage(doc, d.$1, d.$2, d.$3);
+    }
+    return await doc.save();
+  } catch (_) {
+    return slip; // the normal slip still prints
+  }
+}
+
+/// one printer dot for every [over] x [over] pixels: black or white, nothing between
+(Uint8List, int, int) toDots(Uint8List rgba, int width, int height, int over) {
+  final w = width ~/ over, h = height ~/ over;
+  final out = Uint8List(w * h * 4)..fillRange(0, w * h * 4, 255);
+  final limit = 150 * over * over; // a little darker than the middle: full, even letters
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      var sum = 0;
+      for (var j = 0; j < over; j++) {
+        for (var i = 0; i < over; i++) {
+          final p = ((y * over + j) * width + x * over + i) * 4;
+          final a = rgba[p + 3]; // empty paper can be see-through
+          sum += 255 - (255 - (rgba[p] * 3 + rgba[p + 1] * 6 + rgba[p + 2]) ~/ 10) * a ~/ 255;
+        }
+      }
+      if (sum < limit) out.fillRange((y * w + x) * 4, (y * w + x) * 4 + 3, 0);
+    }
+  }
+  return (out, w, h);
+}
+
+/// a page on which every picture dot is one printer dot
+void addDotsPage(pw.Document doc, Uint8List rgba, int w, int h) {
+  final format = PdfPageFormat((w + .01) * 72 / _dpi, (h + .01) * 72 / _dpi);
+  doc.addPage(pw.Page(
+    pageFormat: format, // a hair smaller than the page, or it is stretched by one dot and blurred
+    build: (_) => pw.Align(alignment: pw.Alignment.topLeft, child: pw.Image(pw.RawImage(bytes: rgba, width: w, height: h), fit: pw.BoxFit.fill, width: (w - .02) * 72 / _dpi, height: (h - .02) * 72 / _dpi)),
+  ));
+}
+
 /// Straight to the printer, fitted to that printer's own print width.
 Future<bool> printSlipTo(Printer printer, Map<String, dynamic> order, List<Map<String, dynamic>> lines) async =>
     await Printing.directPrintPdf(
       printer: printer,
       format: PdfPageFormat.roll80,
       name: 'Challan ${order['order_no']}',
-      onLayout: (f) => buildSlip(order, lines, f),
+      onLayout: (f) async => crispSlip(await buildSlip(order, lines, f)),
     );
 
 /// Prints the slip. On the store computer it goes straight to the chosen thermal printer

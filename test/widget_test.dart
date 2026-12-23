@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrapstock/auto_print.dart';
@@ -51,6 +53,15 @@ void main() {
     check(p(72, 0, 0), 0, 72);
     check(p(80, 0, 10), 0, 70);
     check(p(210, 5, 5), 0, 72); // driver reports A4
+  });
+
+  test('challan dots are pure black or white', () {
+    // 4x2 pixels -> 2x1 dots: dark grey pair becomes black, light grey pair white, see-through is paper
+    final px = Uint8List.fromList([for (final v in [60, 90, 200, 230, 70, 80, 210, 220]) ...[v, v, v, 255]]);
+    final d = toDots(px, 4, 2, 2);
+    expect((d.$2, d.$3), (2, 1));
+    expect(d.$1, [0, 0, 0, 255, 255, 255, 255, 255]);
+    expect(toDots(Uint8List(16), 2, 2, 2).$1, [255, 255, 255, 255]);
   });
 
   test('challan prints once after approval', () {
