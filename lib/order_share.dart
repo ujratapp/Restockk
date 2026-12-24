@@ -48,6 +48,15 @@ class PackSizes {
 /// Goods in the sequence in which the outlet chose them (same as the WhatsApp message), and their
 /// number in the list as l['no']. Two brands of one split product share the number.
 void sortAsChosen(List<Map<String, dynamic>> lines) {
+  // a brand the outlet chose (Sprite Can) is shown instead of the shared Tally item's name
+  for (final l in lines) {
+    final v = '${l['variant'] ?? ''}'.trim();
+    if (v.isEmpty) continue;
+    final it = Map<String, dynamic>.from((l['items'] as Map?) ?? {});
+    it['name'] = v;
+    it['name_hi'] = null;
+    l['items'] = it;
+  }
   String name(Map<String, dynamic> l) => '${(l['items'] as Map?)?['name'] ?? ''}';
   lines.sort((a, b) {
     final c = n(a['seq']).compareTo(n(b['seq']));
