@@ -283,8 +283,106 @@ class _ShopPageState extends State<ShopPage> {
     final r = _read(text);
     if (r == null) {
       _flash('“$text” — सामान नहीं मिला। नाम दोबारा बोलें या लिखें, जैसे “2 box tandoori”.', ok: false);
+    } else if (how == 'बोलकर') {
+      _confirmSpoken(r.$1, r.$2, text); // speech can be misheard: show it first
     } else {
       _add(r.$1, r.$2, how: how);
+    }
+  }
+
+  /// After speaking: show the product the app understood, with photo and quantity.
+  /// Yes → into the cart. No → the words go into the search box to pick the right one.
+  Future<void> _confirmSpoken(Map<String, dynamic> i, double units, String heard) async {
+    final pack = packOf(i);
+    final b = boxOf(i);
+    final step = pack != null ? pack.$1 : (b > 1 && units % b == 0 ? b.toDouble() : 1.0);
+    var u = units <= 0 ? step : units;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('आपने बोला: “$heard”', textAlign: TextAlign.center, style: const TextStyle(color: _muted, fontSize: 13)),
+              const SizedBox(height: 4),
+              const Text('क्या यही सामान चाहिए? · Is this the right product?',
+                  textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: SizedBox(
+                  height: 170,
+                  child: ColoredBox(
+                    color: _soft,
+                    child: NetPhoto(url: i['image_url'] as String?, fit: BoxFit.contain, icon: Icons.fastfood_outlined),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text('${i['name']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              if (hiOf(i).isNotEmpty)
+                Text(hiOf(i), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: _ink2)),
+              const SizedBox(height: 10),
+              Row(children: [
+                _square('−', false, () => set(() => u = (u - step).clamp(step, 99999))),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Container(
+                    height: 52,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(border: Border.all(color: _teal, width: 2), borderRadius: BorderRadius.circular(16)),
+                    child: Text(label(i, u), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                _square('+', true, () => set(() => u = u + step)),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  flex: 2,
+                  child: SizedBox(
+                    height: 52,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: _short,
+                          side: const BorderSide(color: _short, width: 2),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                      child: const Text('नहीं · No', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: SizedBox(
+                    height: 52,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      style: FilledButton.styleFrom(
+                          backgroundColor: _btn, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                      child: const Text('हाँ, जोड़ें · Yes, add', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (ok == true) {
+      _add(i, u, how: 'बोलकर');
+    } else {
+      // not the right one: show the words in the search box, so the right product can be tapped
+      setState(() => _search.text = heard);
+      _flash('सही सामान नीचे से चुनें, या फिर से बोलें · Pick the right one below, or speak again', ok: false);
     }
   }
 
@@ -560,6 +658,7 @@ class _ShopPageState extends State<ShopPage> {
                     ),
                   ),
                   _inputBar(),
+                  if (count > 0)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                     child: SizedBox(
@@ -679,21 +778,28 @@ class _ShopPageState extends State<ShopPage> {
           const SizedBox(width: 10),
           _square('+', true, () => setState(() => _draft[id] = cnt + 1)),
         ]),
-        const SizedBox(height: 8),
-        Center(
-          child: OutlinedButton(
-            onPressed: _next,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 40),
-              side: const BorderSide(color: _line, width: 2),
-              foregroundColor: _ink2,
-              shape: const StadiumBorder(),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            flex: 2,
+            child: SizedBox(
+              height: 50,
+              child: OutlinedButton(
+                onPressed: _next,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  side: const BorderSide(color: _line, width: 2),
+                  foregroundColor: _ink2,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                child: const Text('Skip · ज़रूरत नहीं', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5)),
+              ),
             ),
-            child: const Text('Skip item · ज़रूरत नहीं ›'),
           ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 3,
+            child: SizedBox(
           height: 50,
           child: FilledButton(
             onPressed: () {
@@ -704,10 +810,12 @@ class _ShopPageState extends State<ShopPage> {
               _next();
             },
             style: FilledButton.styleFrom(backgroundColor: _btn, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-            child: Text(inCart != null ? 'बदलें · Update & next →' : 'जोड़ें · Add & next →',
+            child: Text(inCart != null ? 'बदलें · Update →' : 'जोड़ें · Add →',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           ),
-        ),
+            ),
+          ),
+        ]),
       ]),
     );
     // the photo fills the whole area: a soft blurred copy fills the sides, the sharp photo on top
@@ -740,7 +848,7 @@ class _ShopPageState extends State<ShopPage> {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(builder: (context, c) {
-        final need = pack == null && b > 1 ? 330.0 : 272.0; // height of everything under the photo
+        final need = pack == null && b > 1 ? 288.0 : 230.0; // height of everything under the photo
         if (c.maxHeight >= need + 70) {
           // photo takes whatever space is left (at most 220)
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
