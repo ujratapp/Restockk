@@ -715,9 +715,9 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         'p_boxes': int.tryParse(boxes.text.trim()) ?? 0,
       });
       await _load();
-      // the challan goes in the box: printed straight away on the store computer
-      if (mounted && Platform.isWindows) await _print();
-    }, Platform.isWindows ? 'Packed. Challan sent to the printer.' : 'Packed. Print the challan from the 🖨 button.');
+      // no print here: the challan is already printed when the order is approved (24 Dec 2026).
+      // To print again, use the 🖨 button.
+    }, 'Packed.');
   }
 
   Future<void> _dispatch() async {
