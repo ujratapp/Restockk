@@ -794,6 +794,10 @@ class _ShopPageState extends State<ShopPage> {
                   TextSpan(
                       text: '  $unitName',
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _muted)),
+                  if (pack != null && pack.$1 != 1)
+                    TextSpan(
+                        text: '  = ${qty(units)} ${i['unit']}',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _teal)),
                 ])),
               ),
             ),
