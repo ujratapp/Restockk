@@ -252,7 +252,7 @@ class _ItemsPageState extends State<ItemsPage> {
                                 subtitle: Text([
                                   '${i['category']}',
                                   _firmName(i['firm_id']),
-                                  if (i['tally_name'] != i['name']) 'Tally: ${i['tally_name']}',
+                                  'Tally: ${i['tally_name']}',
                                   if (i['on_request'] == true) 'On request',
                                   if ((i['only_parties'] as List?)?.isNotEmpty ?? false)
                                     'Only ${(i['only_parties'] as List).length} outlet(s)',
@@ -337,10 +337,75 @@ class _ItemFormState extends State<_ItemForm> {
   late final List<String> _only0 = List.of(_only);
   List<Map<String, dynamic>> _parties = [];
 
+  // all items (name shown to outlets -> Tally items) for linking
+  List<Map<String, dynamic>> _all = [];
+
   @override
   void initState() {
     super.initState();
     _loadParties();
+    _loadAll();
+    _name.addListener(() => setState(() {}));
+  }
+
+  Future<void> _loadAll() async {
+    try {
+      final r = await supabase.from('items').select('id, name, tally_name, firm_id, stock_qty, firms(name)');
+      if (mounted) setState(() => _all = List<Map<String, dynamic>>.from(r as List));
+    } catch (_) {}
+  }
+
+  static String _k(dynamic s) => '${s ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// the other Tally items that outlets see as the same product
+  List<Map<String, dynamic>> get _linked => [
+        for (final i in _all)
+          if (_k(i['name']) == _k(_name.text) && _k(i['name']).isNotEmpty && i['id'] != widget.item?['id']) i,
+      ];
+
+  Future<void> _pickProduct() async {
+    final names = {for (final i in _all) '${i['name']}'.trim()}.where((x) => x.isNotEmpty).toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final q = TextEditingController();
+    final pick = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        final w = q.text.toLowerCase().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+        final list = names.where((n) => w.every(n.toLowerCase().contains)).take(80).toList();
+        return AlertDialog(
+          title: const Text('Link to an outlet product'),
+          content: SizedBox(
+            width: 420,
+            height: 440,
+            child: Column(children: [
+              TextField(
+                controller: q,
+                autofocus: true,
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search product'),
+                onChanged: (_) => set(() {}),
+              ),
+              Expanded(
+                child: ListView(children: [
+                  for (final n in list)
+                    ListTile(
+                      dense: true,
+                      title: Text(n),
+                      subtitle: Text(
+                        _all.where((i) => _k(i['name']) == _k(n)).map((i) => '${i['tally_name']}').join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => Navigator.pop(c, n),
+                    ),
+                ]),
+              ),
+            ]),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))],
+        );
+      }),
+    );
+    if (pick != null) _name.text = pick;
   }
 
   Future<void> _loadParties() async {
@@ -487,6 +552,30 @@ class _ItemFormState extends State<_ItemForm> {
                       '(the order takes the one that has stock; staff can change or split it)',
                   helperMaxLines: 2,
                 )),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _all.isEmpty ? null : _pickProduct,
+                icon: const Icon(Icons.link, size: 18),
+                label: const Text('Link to another product / change link'),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: Colors.blueGrey.shade50, borderRadius: BorderRadius.circular(10)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Outlets see "${_name.text.trim()}". Tally items in it:',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                Text('• ${_tally.text.trim().isEmpty ? _name.text.trim() : _tally.text.trim()}  (this item)',
+                    style: const TextStyle(fontSize: 12.5)),
+                for (final i in _linked)
+                  Text('• ${i['tally_name']}  ·  ${(i['firms'] as Map?)?['name'] ?? ''}  ·  stock ${qty(i['stock_qty'])}',
+                      style: const TextStyle(fontSize: 12.5)),
+                if (_linked.isEmpty)
+                  const Text('No other Tally item is linked. To join it with another, use "Link to another product".',
+                      style: TextStyle(fontSize: 12, color: Colors.black54)),
+              ]),
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: _nameHi,
