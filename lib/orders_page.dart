@@ -433,7 +433,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         supabase.from('orders').select('*, parties(name, phone, address)').eq('id', widget.orderId).single(),
         supabase
             .from('order_lines')
-            .select('*, items(name, name_hi, unit, outlet_unit, tally_name, stock_qty, firm_id, firms(name))')
+            .select('*, items(name, name_hi, unit, outlet_unit, tally_name, stock_qty, firm_id, pack_qty, pack_name, firms(name))')
             .eq('order_id', widget.orderId),
         if (!widget.helper)
           supabase.from('order_invoices').select('*, firms(name)').eq('order_id', widget.orderId),
@@ -1240,6 +1240,11 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               Text('${it['name'] ?? ''}', style: TextStyle(fontSize: 12.5, color: Colors.grey.shade800)),
             if ((_staff || widget.helper) && '${it['tally_name'] ?? ''}'.isNotEmpty && it['tally_name'] != it['name'])
               Text('${it['tally_name']}', style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade700)),
+            if (n(it['pack_qty']) > 1)
+              Text(
+                  'Asked ${qty(asked / n(it['pack_qty']))} ${it['pack_name'] ?? 'Pkt'} = ${qty(asked)} ${it['unit'] ?? ''}'
+                  '  ·  1 ${it['pack_name'] ?? 'Pkt'} = ${qty(it['pack_qty'])} ${it['unit'] ?? ''}',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.indigo.shade700)),
             if (l['by_store'] == true)
               Text('Added by store', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.teal.shade800)),
             if (short)
