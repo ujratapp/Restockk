@@ -78,7 +78,7 @@ class _OrdersPageState extends State<OrdersPage> {
     try {
       final res = await Future.wait<dynamic>([
         supabase.from('orders').select().order('placed_at', ascending: false).limit(400),
-        supabase.from('parties').select('id, name'),
+        supabase.rpc('order_party_names'),
       ]);
       _orders = List<Map<String, dynamic>>.from(res[0] as List);
       if (!widget.helper && Me.isStaff) {
@@ -282,8 +282,15 @@ class _OrdersPageState extends State<OrdersPage> {
           backgroundColor: statusColor(status).withValues(alpha: 0.15),
           child: Icon(statusIcon(status), color: statusColor(status)),
         ),
-        title: Text('#${o['order_no']}  ·  ${_partyNames['${o['party_id']}'] ?? '…'}',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: widget.helper
+            ? Text.rich(TextSpan(children: [
+                TextSpan(text: '${_partyNames['${o['party_id']}'] ?? '…'}\n',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                TextSpan(text: 'किसका ऑर्डर · ऑर्डर नं. #${o['order_no']}',
+                    style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700)),
+              ]))
+            : Text('#${o['order_no']}  ·  ${_partyNames['${o['party_id']}'] ?? '…'}',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text([
           when(o['placed_at']),
           statusLabel[status] ?? status,
@@ -431,6 +438,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     try {
       final res = await Future.wait<dynamic>([
         supabase.from('orders').select('*, parties(name, phone, address)').eq('id', widget.orderId).single(),
+        supabase.rpc('order_party_names'),
         supabase
             .from('order_lines')
             .select('*, items(name, name_hi, unit, outlet_unit, tally_name, stock_qty, firm_id, pack_qty, pack_name, firms(name))')
@@ -439,9 +447,15 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           supabase.from('order_invoices').select('*, firms(name)').eq('order_id', widget.orderId),
       ]);
       _order = Map<String, dynamic>.from(res[0] as Map);
-      _lines = List<Map<String, dynamic>>.from(res[1] as List);
+      if (_order!['parties'] == null) {
+        // packer: outlet name from the names-only list
+        for (final p in res[1] as List) {
+          if ('${p['id']}' == '${_order!['party_id']}') _order!['parties'] = Map<String, dynamic>.from(p as Map);
+        }
+      }
+      _lines = List<Map<String, dynamic>>.from(res[2] as List);
       sortAsChosen(_lines); // same sequence and numbers as the outlet's WhatsApp list
-      _invoices = widget.helper ? [] : List<Map<String, dynamic>>.from(res[2] as List);
+      _invoices = widget.helper ? [] : List<Map<String, dynamic>>.from(res[3] as List);
       if (_canSwap) {
         try {
           _options = Map<String, dynamic>.from(
@@ -1084,9 +1098,23 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (widget.helper || _packing)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Colors.indigo.shade50, borderRadius: BorderRadius.circular(12)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('यह माल किसको भेजना है · Send to', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text('${p['name'] ?? '—'}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                if ('${p['address'] ?? ''}'.trim().isNotEmpty) Text('पता: ${p['address']}'),
+                if ('${p['phone'] ?? ''}'.trim().isNotEmpty) Text('फ़ोन: ${p['phone']}'),
+              ]),
+            ),
           Row(children: [
             Expanded(
-              child: Text('${p['name'] ?? ''}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              child: Text(widget.helper || _packing ? 'ऑर्डर #${o['order_no']}' : '${p['name'] ?? ''}',
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             ),
             Chip(
               label: Text(statusLabel[_status] ?? _status),
