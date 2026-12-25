@@ -565,6 +565,119 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   bool get _booking => _order?['booking'] == true;
   bool get _paid => _order?['paid_at'] != null;
 
+  bool get _canAdd => _staff && ['placed', 'approved', 'packed'].contains(_status);
+
+  /// The store adds goods the outlet forgot (shown as "Added by store").
+  Future<void> _addItem() async {
+    List<Map<String, dynamic>> all;
+    try {
+      all = List<Map<String, dynamic>>.from(
+          await supabase.rpc('store_item_choices', params: {'p_order': widget.orderId}) as List);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(niceError(e))));
+      return;
+    }
+    all.sort((a, b) => '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase()));
+    if (!mounted) return;
+    final pick = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (c) {
+        var q = '';
+        return StatefulBuilder(builder: (c, set) {
+          final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+          final list = all
+              .where((r) {
+                final t = '${r['name']} ${r['tally_name']}'.toLowerCase();
+                return words.every(t.contains);
+              })
+              .take(60)
+              .toList();
+          return AlertDialog(
+            title: const Text('Add item'),
+            content: SizedBox(
+              width: 480,
+              height: 460,
+              child: Column(children: [
+                TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search item'),
+                  onChanged: (v) => set(() => q = v),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: list.isEmpty
+                      ? const Center(child: Text('Nothing found'))
+                      : ListView.builder(
+                          itemCount: list.length,
+                          itemBuilder: (_, i) {
+                            final r = list[i];
+                            final sub = [
+                              if ('${r['tally_name'] ?? ''}'.isNotEmpty && r['tally_name'] != r['name']) '${r['tally_name']}',
+                              'Stock ${qty(r['stock_qty'])} ${r['unit'] ?? ''}',
+                              if (n(r['rate']) > 0) '${rs(r['rate'])} / ${r['unit'] ?? ''}',
+                            ].join('  ·  ');
+                            return ListTile(
+                              dense: true,
+                              title: Text('${r['name']}'),
+                              subtitle: Text(sub),
+                              onTap: () => Navigator.pop(c, r),
+                            );
+                          },
+                        ),
+                ),
+              ]),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))],
+          );
+        });
+      },
+    );
+    if (pick == null || !mounted) return;
+    final qc = TextEditingController();
+    final howMany = await showDialog<double>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('${pick['name']}'),
+        content: TextField(
+          controller: qc,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: 'Quantity to send (${pick['unit'] ?? ''})'),
+          onSubmitted: (v) => Navigator.pop(d, double.tryParse(v.trim())),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, double.tryParse(qc.text.trim())), child: const Text('Add')),
+        ],
+      ),
+    );
+    if (howMany == null || howMany <= 0 || !mounted) return;
+    // keep quantities / rates typed but not saved yet
+    final keepQ = {for (final e in _qty.entries) e.key: e.value.text};
+    final keepR = {for (final e in _rate.entries) e.key: e.value.text};
+    String added = '';
+    try {
+      added = '${await supabase.rpc('store_add_line', params: {'p_order': widget.orderId, 'p_id': pick['id'], 'p_qty': howMany})}';
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(niceError(e))));
+      return;
+    }
+    await _load();
+    if (!mounted) return;
+    setState(() {
+      for (final l in _lines) {
+        final id = '${l['id']}';
+        if (id == added) continue; // the line just added / increased
+        if (keepQ.containsKey(id)) _qty[id]!.text = keepQ[id]!;
+        if (keepR.containsKey(id)) _rate[id]!.text = keepR[id]!;
+      }
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Added ${qty(howMany)} ${pick['unit'] ?? ''} ${pick['name']}.')));
+    }
+  }
+
   Future<void> _markPaid() async {
     final note = TextEditingController();
     final ok = await showDialog<bool>(
@@ -912,6 +1025,18 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                       _header(o!),
                       const SizedBox(height: 12),
                       _linesCard(),
+                      if (_canAdd)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              onPressed: _busy ? null : _addItem,
+                              icon: const Icon(Icons.add_shopping_cart),
+                              label: const Text('Add item the outlet forgot'),
+                            ),
+                          ),
+                        ),
                       if (_staff) ...[
                         const SizedBox(height: 12),
                         TextField(
@@ -1089,6 +1214,8 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               Text('${it['name'] ?? ''}', style: TextStyle(fontSize: 12.5, color: Colors.grey.shade800)),
             if ((_staff || widget.helper) && '${it['tally_name'] ?? ''}'.isNotEmpty && it['tally_name'] != it['name'])
               Text('${it['tally_name']}', style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade700)),
+            if (l['by_store'] == true)
+              Text('Added by store', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.teal.shade800)),
             if (short)
               Text('SHORT: packed ${qty(l['packed_qty'])} of ${qty(l['qty'])} ${it['unit'] ?? ''}',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange.shade900)),
