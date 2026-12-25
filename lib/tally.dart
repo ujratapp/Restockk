@@ -221,7 +221,7 @@ $voucherXml
     final doc = await collection(
       type: 'StockItem',
       company: company,
-      fetch: ['Name', 'Parent', 'BaseUnits', 'AdditionalUnits', 'Conversion', 'Denominator', 'ClosingBalance', 'StandardPriceList', 'FullPriceList'],
+      fetch: ['Name', 'GUID', 'Parent', 'BaseUnits', 'AdditionalUnits', 'Conversion', 'Denominator', 'ClosingBalance', 'StandardPriceList', 'FullPriceList'],
       timeout: const Duration(seconds: 150), // a big real company can take long to work out closing stock
     );
     final out = <TallyItem>[];
@@ -269,6 +269,7 @@ $voucherXml
         }
       }
       out.add(TallyItem(
+        guid: (e.getElement('GUID')?.innerText ?? '').trim(),
         box: box,
         levels: levels,
         name: name,
@@ -462,10 +463,12 @@ $voucherXml
 
 class TallyItem {
   final String name, group, unit;
+  final String guid; // Tally's own id: stays the same when the accountant renames the item
   final double stock, rate;
   final Map<String, double> levels; // price level -> rate
   final int box; // base units in one Box (alternate unit in Tally), 0 = none
   TallyItem({
+    this.guid = '',
     this.box = 0,
     required this.name,
     required this.group,

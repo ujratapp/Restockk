@@ -215,6 +215,7 @@ class TallySync {
             for (final i in items)
               {
                 'name': i.name,
+                'guid': i.guid,
                 'group': i.group,
                 'unit': i.unit,
                 'stock': i.stock,
