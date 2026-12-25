@@ -287,6 +287,26 @@ class _ItemsPageState extends State<ItemsPage> {
   }
 }
 
+/// Edit one item from anywhere (order screen). true = saved.
+Future<bool> editItemById(BuildContext context, String id) async {
+  final res = await Future.wait<dynamic>([
+    supabase.from('items').select('*, item_prices(level, rate)').eq('id', id).single(),
+    supabase.from('firms').select().order('sort_order'),
+    supabase.from('items').select('category'),
+  ]);
+  if (!context.mounted) return false;
+  final cats = {for (final r in res[2] as List) '${r['category']}'}.toList()..sort();
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (_) => _ItemForm(
+      item: Map<String, dynamic>.from(res[0] as Map),
+      firms: List<Map<String, dynamic>>.from(res[1] as List),
+      categories: cats,
+    ),
+  );
+  return saved == true;
+}
+
 class _ItemForm extends StatefulWidget {
   final Map<String, dynamic>? item;
   final List<Map<String, dynamic>> firms;
@@ -478,9 +498,16 @@ class _ItemFormState extends State<_ItemForm> {
             const SizedBox(height: 10),
             TextField(
               controller: _tally,
-              decoration: const InputDecoration(
+              // an item that came from Tally keeps its Tally name: change that in Tally itself
+              readOnly: widget.item != null,
+              decoration: InputDecoration(
                 labelText: 'Exact name in Tally',
                 hintText: 'Empty = same as above',
+                helperText: widget.item != null
+                    ? 'Change this in Tally (comes with the next sync). To change what outlets see, edit "Name shown to outlets".'
+                    : null,
+                helperMaxLines: 3,
+                suffixIcon: widget.item != null ? const Icon(Icons.lock_outline, size: 18) : null,
               ),
             ),
             const SizedBox(height: 10),

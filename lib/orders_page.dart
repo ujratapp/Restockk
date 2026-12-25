@@ -11,6 +11,7 @@ import 'prefs.dart';
 import 'time_keypad.dart';
 import 'config.dart';
 import 'home.dart';
+import 'items_page.dart' show editItemById;
 import 'opening_page.dart';
 import 'order_share.dart' show sortAsChosen;
 import 'photos.dart';
@@ -564,6 +565,23 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
 
   bool get _booking => _order?['booking'] == true;
   bool get _paid => _order?['paid_at'] != null;
+
+  Future<void> _editItem(Map<String, dynamic> l) async {
+    try {
+      final saved = await editItemById(context, '${l['item_id']}');
+      if (!saved || !mounted) return;
+      final keepQ = {for (final e in _qty.entries) e.key: e.value.text};
+      final keepR = {for (final e in _rate.entries) e.key: e.value.text};
+      await _load();
+      if (!mounted) return;
+      setState(() {
+        for (final e in keepQ.entries) _qty[e.key]?.text = e.value;
+        for (final e in keepR.entries) _rate[e.key]?.text = e.value;
+      });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(niceError(e))));
+    }
+  }
 
   bool get _canAdd => _staff && ['placed', 'approved', 'packed'].contains(_status);
 
@@ -1201,6 +1219,14 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                       decoration: _packing && l['packed'] == true && !short ? TextDecoration.lineThrough : null,
                     )),
               ),
+              if (_staff && !_packing)
+                IconButton(
+                  tooltip: 'Edit item (name, Hindi name, photo, box…)',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  icon: Icon(Icons.edit_outlined, color: Colors.blueGrey.shade600),
+                  onPressed: _busy ? null : () => _editItem(l),
+                ),
               if (_packing && n(l['qty']) > 0)
                 IconButton(
                   tooltip: 'Short / packed less',
