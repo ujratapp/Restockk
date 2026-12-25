@@ -381,8 +381,7 @@ class _ShopPageState extends State<ShopPage> {
       _add(i, u, how: 'बोलकर');
     } else {
       // not the right one: show the words in the search box, so the right product can be tapped
-      setState(() => _search.text = heard);
-      _flash('सही सामान नीचे से चुनें, या फिर से बोलें · Pick the right one below, or speak again', ok: false);
+      _openAll(initial: _keyWords(heard));
     }
   }
 
@@ -546,16 +545,30 @@ class _ShopPageState extends State<ShopPage> {
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(
-        toolbarHeight: 56,
-        titleSpacing: 12,
-        title: Row(children: [
-          CircleAvatar(
-            radius: 17,
-            backgroundColor: _peach,
-            child: Text(_initials(Me.partyName),
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+        toolbarHeight: 60,
+        leadingWidth: 64,
+        titleSpacing: 4,
+        // the mic sits top-left, like on the Google keyboard
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 10),
+          child: Center(
+            child: Material(
+              color: _listening ? _rec : _peach,
+              shape: const CircleBorder(),
+              elevation: 3,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _mic,
+                child: SizedBox(
+                  width: 46,
+                  height: 46,
+                  child: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white, size: 26),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(width: 10),
+        ),
+        title: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(Me.partyName.isEmpty ? 'Order' : Me.partyName,
@@ -565,7 +578,11 @@ class _ShopPageState extends State<ShopPage> {
           ),
         ]),
         actions: [
-          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(
+            tooltip: 'सामान खोजें · Find products',
+            icon: const Icon(Icons.search, size: 28),
+            onPressed: () => _openAll(),
+          ),
           const LogoutButton(),
         ],
       ),
@@ -586,6 +603,15 @@ class _ShopPageState extends State<ShopPage> {
                         ),
                         Text('${(_page + 1).clamp(1, deck.length)} / ${deck.length}',
                             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _teal)),
+                        const SizedBox(width: 6),
+                        TextButton(
+                          onPressed: _next,
+                          style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: _ink2,
+                              padding: const EdgeInsets.symmetric(horizontal: 8)),
+                          child: const Text('Skip ›', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
                       ]),
                     ),
                     Padding(
@@ -613,11 +639,28 @@ class _ShopPageState extends State<ShopPage> {
                       else
                         const Padding(
                           padding: EdgeInsets.all(18),
-                          child: Text('नीचे माइक बटन दबाकर बोलें, या सामान का नाम टाइप करें।',
+                          child: Text('ऊपर 🎤 माइक दबाकर बोलें, या 🔍 से सामान खोजें।\nTap the mic (top left) and speak, or 🔍 to find products.',
                               style: TextStyle(color: _muted, fontSize: 15, height: 1.5)),
                         ),
+                      if (_listening)
+                        Positioned(
+                          left: 14,
+                          right: 14,
+                          top: 8,
+                          child: Material(
+                            elevation: 4,
+                            color: _noteBg,
+                            borderRadius: BorderRadius.circular(14),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              child: Text(_heard.isEmpty ? 'सुन रहे हैं… बोलिए, जैसे “एक बॉक्स मेयोनीज़”' : '“$_heard”',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: _noteT, fontWeight: FontWeight.w600, fontSize: 15)),
+                            ),
+                          ),
+                        ),
                       // short green line for 2 seconds after adding
-                      if (_msg != null)
+                      if (_msg != null && !_listening)
                         Positioned(
                           left: 18,
                           right: 18,
@@ -638,26 +681,6 @@ class _ShopPageState extends State<ShopPage> {
                         ),
                     ]),
                   ),
-                  _results(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: OutlinedButton.icon(
-                        onPressed: _openAll,
-                        icon: const Icon(Icons.grid_view_rounded, size: 20),
-                        label: Text('सभी सामान देखें · All products (${_items.where(shopVisible).length})',
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
-                        style: OutlinedButton.styleFrom(
-                            foregroundColor: _teal,
-                            backgroundColor: Colors.white,
-                            side: const BorderSide(color: _teal, width: 2),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      ),
-                    ),
-                  ),
-                  _inputBar(),
                   if (count > 0)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -703,17 +726,17 @@ class _ShopPageState extends State<ShopPage> {
             onTap: tap,
             borderRadius: BorderRadius.circular(14),
             child: Container(
-              height: 50,
+              height: 38,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: on ? _tealL : Colors.white,
                 border: Border.all(color: on ? _teal : _line, width: 2),
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(t, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
-                Text(s, style: const TextStyle(fontSize: 11.5, color: _muted)),
-              ]),
+              child: Text(s.isEmpty ? t : '$t  ·  $s',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
             ),
           ),
         );
@@ -736,14 +759,14 @@ class _ShopPageState extends State<ShopPage> {
         const SizedBox(height: 10),
         if (pack == null && b > 1) ...[
           Row(children: [
-            seg(inBox, 'Box · बॉक्स', '1 बॉक्स में $b ${i['unit']}', () {
+            seg(inBox, 'Box · बॉक्स', '$b ${i['unit']}', () {
               setState(() {
                 _boxMode[id] = true;
                 _draft[id] = (units / b).ceilToDouble().clamp(1, 9999);
               });
             }),
             const SizedBox(width: 8),
-            seg(!inBox, 'Single ${i['unit']}', 'एक-एक', () {
+            seg(!inBox, 'Single ${i['unit']}', '', () {
               setState(() {
                 _boxMode[id] = false;
                 _draft[id] = units;
@@ -779,28 +802,8 @@ class _ShopPageState extends State<ShopPage> {
           _square('+', true, () => setState(() => _draft[id] = cnt + 1)),
         ]),
         const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-            flex: 2,
-            child: SizedBox(
-              height: 50,
-              child: OutlinedButton(
-                onPressed: _next,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  side: const BorderSide(color: _line, width: 2),
-                  foregroundColor: _ink2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                child: const Text('Skip · ज़रूरत नहीं', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5)),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 3,
-            child: SizedBox(
-          height: 50,
+        SizedBox(
+          height: 52,
           child: FilledButton(
             onPressed: () {
               if (units > 0) {
@@ -811,11 +814,9 @@ class _ShopPageState extends State<ShopPage> {
             },
             style: FilledButton.styleFrom(backgroundColor: _btn, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: Text(inCart != null ? 'बदलें · Update →' : 'जोड़ें · Add →',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           ),
-            ),
-          ),
-        ]),
+        ),
       ]),
     );
     // the photo fills the whole area: a soft blurred copy fills the sides, the sharp photo on top
@@ -848,7 +849,7 @@ class _ShopPageState extends State<ShopPage> {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(builder: (context, c) {
-        final need = pack == null && b > 1 ? 288.0 : 230.0; // height of everything under the photo
+        final need = pack == null && b > 1 ? 250.0 : 204.0; // height of everything under the photo
         if (c.maxHeight >= need + 70) {
           // photo takes whatever space is left (at most 220)
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -889,8 +890,16 @@ class _ShopPageState extends State<ShopPage> {
       );
 
   /// every product the outlet can order, by category, with its own search
-  Future<void> _openAll() async {
-    final q = TextEditingController();
+  /// product words only (no numbers, Box / Pkt words)
+  String _keyWords(String t) => t
+      .trim()
+      .toLowerCase()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.length > 1 && double.tryParse(w) == null && !_boxWords.contains(w) && !_skipWords.contains(w))
+      .join(' ');
+
+  Future<void> _openAll({String initial = ''}) async {
+    final q = TextEditingController(text: initial);
     String cat = '';
     await Navigator.of(context).push(MaterialPageRoute(builder: (ctx) {
       return StatefulBuilder(builder: (ctx, setLocal) {
@@ -922,7 +931,7 @@ class _ShopPageState extends State<ShopPage> {
         }
         return Scaffold(
           backgroundColor: _bg,
-          appBar: AppBar(title: const Text('सभी सामान · All products')),
+          appBar: AppBar(title: const Text('सामान खोजें · Find products')),
           body: Column(children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
@@ -1039,96 +1048,6 @@ class _ShopPageState extends State<ShopPage> {
                   ]),
                 );
 
-  Widget _results() {
-    final words = _search.text
-        .trim()
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.length > 1 && double.tryParse(w) == null && !_boxWords.contains(w) && !_skipWords.contains(w))
-        .toList();
-    if (words.isEmpty) return const SizedBox.shrink();
-    final found = _items
-        .where((i) => shopVisible(i) && words.every('${i['name']} ${hiOf(i)} ${i['category']}'.toLowerCase().contains))
-        .toList()
-      ..sort((a, b) => _uses(b) - _uses(a));
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      constraints: const BoxConstraints(maxHeight: 240),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [BoxShadow(color: Color(0x260E1512), blurRadius: 20, offset: Offset(0, 6))],
-      ),
-      child: found.isEmpty
-          ? const Padding(padding: EdgeInsets.all(14), child: Text('कुछ नहीं मिला · Nothing found', style: TextStyle(color: _muted)))
-          : ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
-              for (final i in found.take(8)) _row(i, fromSearch: true),
-            ]),
-    );
-  }
-
-  Widget _inputBar() => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-        child: Column(children: [
-          if (_listening)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(color: _noteBg, borderRadius: BorderRadius.circular(14)),
-              child: Text(_heard.isEmpty ? 'सुन रहे हैं… बोलिए, जैसे “एक बॉक्स मेयोनीज़”' : '“$_heard”',
-                  style: const TextStyle(color: _noteT, fontWeight: FontWeight.w600)),
-            ),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _search,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (t) {
-                  if (t.trim().isNotEmpty) _tryText(t, 'लिखकर');
-                },
-                textInputAction: TextInputAction.done,
-                style: const TextStyle(fontSize: 15),
-                decoration: InputDecoration(
-                  hintText: 'माइक बटन दबाकर बोलें, या टाइप करें – 2 Box Tandoori',
-                  hintMaxLines: 2,
-                  hintStyle: const TextStyle(fontSize: 13, color: _muted),
-                  filled: true,
-                  fillColor: Colors.white,
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _search.text.isEmpty
-                      ? null
-                      : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
-                  focusedBorder:
-                      OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: const BorderSide(color: _teal, width: 2)),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Tooltip(
-              message: 'बोलकर ऑर्डर करें · Order by voice',
-              child: Material(
-                color: _listening ? _rec : _peach,
-                shape: const CircleBorder(),
-                elevation: 4,
-                shadowColor: _peach.withValues(alpha: .45),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: _mic,
-                  child: SizedBox(
-                    width: 60,
-                    height: 60,
-                    child: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white, size: 30),
-                  ),
-                ),
-              ),
-            ),
-          ]),
-        ]),
-      );
 }
 
 /// Machines are booked (prepaid) and sent later, even when not in stock.
