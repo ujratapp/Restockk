@@ -230,7 +230,8 @@ class TallySync {
             for (final p in parties) {'name': p.name, 'balance': p.balance},
           ],
         });
-        done.add('${f['name']}: ${r['updated_items'] + r['new_items']} items, ${r['parties']} parties');
+        final ren = (r['renamed'] as num?)?.toInt() ?? 0;
+        done.add('${f['name']}: ${r['updated_items'] + r['new_items']} items${ren > 0 ? ' ($ren renamed in Tally)' : ''}, ${r['parties']} parties');
         // box sizes from Tally (alternate unit "Box") for the outlets' Box / Pkt choice
         try {
           final boxes = [
