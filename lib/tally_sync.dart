@@ -677,130 +677,143 @@ class TallySync {
         billStatus.value = 'Bills into Tally: switched OFF';
         return;
       }
-      final dest = mode == 'test' ? 'TEST copies' : 'REAL companies';
-      String unitMsg = '';
-      try {
-        unitMsg = await _sendPurchases(mode);
-      } catch (e) {
-        unitMsg = 'spice purchases: ${niceError(e)}';
+      if (mode == 'test') {
+        // trial: most outlets → TEST copies; outlets switched to "real companies" → REAL companies
+        final a = await _billsFor('test');
+        final b = await _billsFor('live', withUnit: false);
+        billStatus.value = b.isEmpty ? a : '$a\n$b';
+      } else {
+        billStatus.value = await _billsFor('live');
       }
-      final queue = List<Map<String, dynamic>>.from(
-          await supabase.rpc('tally_invoice_queue', params: {'p_target': mode}) as List);
-      if (queue.isEmpty) {
-        billStatus.value = 'Bills into Tally ($dest): nothing waiting  ·  checked ${timeFmt.format(DateTime.now())}'
-            '${unitMsg.isEmpty ? '' : '  ·  $unitMsg'}';
-        return;
-      }
-      final url = (await supabase.from('settings').select().eq('key', 'tally_url').maybeSingle())?['value'];
-      final t = Tally('${url ?? 'http://localhost:9000'}');
-      final firms = {
-        for (final f in List<Map<String, dynamic>>.from(await supabase.from('firms').select())) f['id']: f,
-      };
-      final open = await t.companies();
-      var made = 0, failed = 0, waiting = 0;
-      final notOpen = <String>{};
-      final sent = <Map<String, dynamic>>[]; // bills made now: read them straight back for the outlet app
-      for (final q in queue) {
-        final f = firms[q['firm_id']];
-        if (f == null) continue;
-        final want = '${mode == 'test' ? (f['test_company'] ?? '') : f['tally_company']}'.trim();
-        String? company;
-        for (final c in open) {
-          if (c.toLowerCase() == want.toLowerCase()) company = c;
-        }
-        if (want.isEmpty || company == null) {
-          // never fall back to another company: wait until the right one is open
-          notOpen.add(want.isEmpty ? '(no test company name for ${f['name']})' : want);
-          waiting++;
-          continue;
-        }
-        billStatus.value = 'Bills into Tally ($dest): order ${q['order_no']} → $company…';
-        final remote = 'wrapstock-${q['order_id']}-${q['firm_id']}';
-        try {
-          if (q['status'] == 'cancel') {
-            if (q['tally_guid'] == null) {
-              await _done(q, 'deleted', mode);
-              continue;
-            }
-            final r = await t.importVoucher(company, _voucher(q, f, 'Delete'));
-            if (r.ok || (r.message ?? '').toLowerCase().contains('not exist')) {
-              await _done(q, 'deleted', mode);
-              made++;
-            } else {
-              await _done(q, 'error', mode, error: 'Could not delete in Tally: ${r.message ?? 'no answer'}');
-              failed++;
-            }
-            continue;
-          }
-          if ((q['party_ledger'] ?? '').toString().trim().isEmpty) {
-            await _done(q, 'error', mode,
-                error: '${q['party_name']} has no Tally ledger name (Parties screen).');
-            failed++;
-            continue;
-          }
-          final lines = q['lines'] as List;
-          if (lines.isEmpty || lines.any((l) => '${(l as Map)['item'] ?? ''}'.trim().isEmpty)) {
-            await _done(q, 'error', mode, error: 'An item in this bill has no Tally name.');
-            failed++;
-            continue;
-          }
-          var action = q['tally_guid'] == null ? 'Create' : 'Alter';
-          var r = await t.importVoucher(company, _voucher(q, f, action));
-          // new outlet made in the app: create its ledger in this Tally company, then try again
-          final ledger = '${q['party_ledger']}'.trim();
-          if (!r.ok &&
-              (r.message ?? '').toLowerCase().contains('not exist') &&
-              (r.message ?? '').toLowerCase().contains(ledger.toLowerCase())) {
-            billStatus.value = 'Bills into Tally ($dest): creating ledger "$ledger" in $company…';
-            final made = await _makeLedger(t, company, ledger);
-            if (made != null) {
-              await _done(q, 'error', mode, error: 'Could not create the ledger "$ledger" in Tally: $made');
-              failed++;
-              continue;
-            }
-            r = await t.importVoucher(company, _voucher(q, f, action));
-          }
-          if (!r.ok && action == 'Create' && (r.message ?? '').toLowerCase().contains('exist')) {
-            action = 'Alter'; // already made before (the app closed before saving the answer)
-            r = await t.importVoucher(company, _voucher(q, f, action));
-          }
-          if (!r.ok) {
-            final raw = t.lastRaw.trim();
-            await _done(q, 'error', mode,
-                error: r.message ?? (raw.length > 300 ? raw.substring(0, 300) : raw));
-            failed++;
-            continue;
-          }
-          String? no;
-          try {
-            no = await t.voucherNumber(company, remote, '${q['bill_date']}', masterId: r.lastId);
-          } catch (_) {}
-          await _done(q, 'sent', mode, vchNo: no, guid: remote);
-          sent.add({'company': company, 'firm': q['firm_id'], 'ledger': ledger, 'date': '${q['bill_date']}'});
-          made++;
-        } catch (e) {
-          await _done(q, 'error', mode, error: niceError(e));
-          failed++;
-        }
-      }
-      // show the new bills in the outlet app at once (only these outlets, only those days: very light)
-      var shown = '';
-      if (sent.isNotEmpty) {
-        try {
-          shown = await _readBack(t, sent, mode == 'test');
-        } catch (e) {
-          shown = 'outlet app: at the next sync (${niceError(e)})';
-        }
-      }
-      billStatus.value = 'Bills into Tally ($dest) ${timeFmt.format(DateTime.now())}:  '
-          '$made done${shown.isEmpty ? '' : '  ·  $shown'}'
-          '${failed > 0 ? '  ·  $failed with a problem (see the order)' : ''}'
-          '${waiting > 0 ? '  ·  $waiting waiting: open "${notOpen.join('", "')}" in Tally' : ''}'
-          '${unitMsg.isEmpty ? '' : '  ·  $unitMsg'}';
     } catch (e) {
       billStatus.value = 'Bills into Tally: problem ${timeFmt.format(DateTime.now())}: ${niceError(e)}';
     } finally {
       _billing = false;
     }
+  }
+
+  Future<String> _billsFor(String mode, {bool withUnit = true}) async {
+    final dest = mode == 'test' ? 'TEST copies' : 'REAL companies';
+    String unitMsg = '';
+    if (withUnit) {
+      try {
+        unitMsg = await _sendPurchases(mode);
+      } catch (e) {
+        unitMsg = 'spice purchases: ${niceError(e)}';
+      }
+    }
+    final queue = List<Map<String, dynamic>>.from(
+        await supabase.rpc('tally_invoice_queue', params: {'p_target': mode}) as List);
+    if (queue.isEmpty) {
+      if (!withUnit) return ''; // the few outlets on REAL companies: nothing new
+      return 'Bills into Tally ($dest): nothing waiting  ·  checked ${timeFmt.format(DateTime.now())}'
+          '${unitMsg.isEmpty ? '' : '  ·  $unitMsg'}';
+    }
+    final url = (await supabase.from('settings').select().eq('key', 'tally_url').maybeSingle())?['value'];
+    final t = Tally('${url ?? 'http://localhost:9000'}');
+    final firms = {
+      for (final f in List<Map<String, dynamic>>.from(await supabase.from('firms').select())) f['id']: f,
+    };
+    final open = await t.companies();
+    var made = 0, failed = 0, waiting = 0;
+    final notOpen = <String>{};
+    final sent = <Map<String, dynamic>>[]; // bills made now: read them straight back for the outlet app
+    for (final q in queue) {
+      final f = firms[q['firm_id']];
+      if (f == null) continue;
+      final want = '${mode == 'test' ? (f['test_company'] ?? '') : f['tally_company']}'.trim();
+      String? company;
+      for (final c in open) {
+        if (c.toLowerCase() == want.toLowerCase()) company = c;
+      }
+      if (want.isEmpty || company == null) {
+        // never fall back to another company: wait until the right one is open
+        notOpen.add(want.isEmpty ? '(no test company name for ${f['name']})' : want);
+        waiting++;
+        continue;
+      }
+      billStatus.value = 'Bills into Tally ($dest): order ${q['order_no']} → $company…';
+      final remote = 'wrapstock-${q['order_id']}-${q['firm_id']}';
+      try {
+        if (q['status'] == 'cancel') {
+          if (q['tally_guid'] == null) {
+            await _done(q, 'deleted', mode);
+            continue;
+          }
+          final r = await t.importVoucher(company, _voucher(q, f, 'Delete'));
+          if (r.ok || (r.message ?? '').toLowerCase().contains('not exist')) {
+            await _done(q, 'deleted', mode);
+            made++;
+          } else {
+            await _done(q, 'error', mode, error: 'Could not delete in Tally: ${r.message ?? 'no answer'}');
+            failed++;
+          }
+          continue;
+        }
+        if ((q['party_ledger'] ?? '').toString().trim().isEmpty) {
+          await _done(q, 'error', mode,
+              error: '${q['party_name']} has no Tally ledger name (Parties screen).');
+          failed++;
+          continue;
+        }
+        final lines = q['lines'] as List;
+        if (lines.isEmpty || lines.any((l) => '${(l as Map)['item'] ?? ''}'.trim().isEmpty)) {
+          await _done(q, 'error', mode, error: 'An item in this bill has no Tally name.');
+          failed++;
+          continue;
+        }
+        var action = q['tally_guid'] == null ? 'Create' : 'Alter';
+        var r = await t.importVoucher(company, _voucher(q, f, action));
+        // new outlet made in the app: create its ledger in this Tally company, then try again
+        final ledger = '${q['party_ledger']}'.trim();
+        if (!r.ok &&
+            (r.message ?? '').toLowerCase().contains('not exist') &&
+            (r.message ?? '').toLowerCase().contains(ledger.toLowerCase())) {
+          billStatus.value = 'Bills into Tally ($dest): creating ledger "$ledger" in $company…';
+          final made = await _makeLedger(t, company, ledger);
+          if (made != null) {
+            await _done(q, 'error', mode, error: 'Could not create the ledger "$ledger" in Tally: $made');
+            failed++;
+            continue;
+          }
+          r = await t.importVoucher(company, _voucher(q, f, action));
+        }
+        if (!r.ok && action == 'Create' && (r.message ?? '').toLowerCase().contains('exist')) {
+          action = 'Alter'; // already made before (the app closed before saving the answer)
+          r = await t.importVoucher(company, _voucher(q, f, action));
+        }
+        if (!r.ok) {
+          final raw = t.lastRaw.trim();
+          await _done(q, 'error', mode,
+              error: r.message ?? (raw.length > 300 ? raw.substring(0, 300) : raw));
+          failed++;
+          continue;
+        }
+        String? no;
+        try {
+          no = await t.voucherNumber(company, remote, '${q['bill_date']}', masterId: r.lastId);
+        } catch (_) {}
+        await _done(q, 'sent', mode, vchNo: no, guid: remote);
+        sent.add({'company': company, 'firm': q['firm_id'], 'ledger': ledger, 'date': '${q['bill_date']}'});
+        made++;
+      } catch (e) {
+        await _done(q, 'error', mode, error: niceError(e));
+        failed++;
+      }
+    }
+    // show the new bills in the outlet app at once (only these outlets, only those days: very light)
+    var shown = '';
+    if (sent.isNotEmpty) {
+      try {
+        shown = await _readBack(t, sent, mode == 'test');
+      } catch (e) {
+        shown = 'outlet app: at the next sync (${niceError(e)})';
+      }
+    }
+    return 'Bills into Tally ($dest) ${timeFmt.format(DateTime.now())}:  '
+        '$made done${shown.isEmpty ? '' : '  ·  $shown'}'
+        '${failed > 0 ? '  ·  $failed with a problem (see the order)' : ''}'
+        '${waiting > 0 ? '  ·  $waiting waiting: open "${notOpen.join('", "')}" in Tally' : ''}'
+        '${unitMsg.isEmpty ? '' : '  ·  $unitMsg'}';
   }
 }

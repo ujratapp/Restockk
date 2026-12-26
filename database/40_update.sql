@@ -1,0 +1,5 @@
+-- Restockk database update 40 (applied): trial — chosen outlets push bills into the REAL Tally companies.
+-- parties.tally_live_from: bills of this outlet pushed after this moment go to the real companies
+-- (while tally_write = 'test'); all other outlets keep going to the TEST copies.
+-- Switched 26 Dec 2026: Malsisar, Sardarshahar, Pilani, Surajgad, Buhana, Sultana.
+-- Full SQL: Supabase migration "restockk_40_party_real_companies".
