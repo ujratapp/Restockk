@@ -143,6 +143,15 @@ class TallySync {
     } catch (_) {}
     if (busy.value || paused || _billing) return;
     try {
+      // "Update from Tally" pressed in Workship: only the suppliers' balances (light on Tally)
+      final cr = await _setting('creditors_request');
+      if (cr != null && cr.isNotEmpty && cr != await _setting('creditors_request_done')) {
+        await supabase.from('settings').upsert({'key': 'creditors_request_done', 'value': cr});
+        await syncCreditors();
+      }
+    } catch (_) {}
+    if (busy.value || paused || _billing) return;
+    try {
       final req = await _setting('sync_request');
       if (req == null || req.isEmpty || req == await _setting('sync_request_done')) return;
       await supabase.from('settings').upsert({'key': 'sync_request_done', 'value': req});
@@ -173,6 +182,49 @@ class TallySync {
       });
     } catch (e) {
       status.value = 'Could not ask the store computer: ${niceError(e)}';
+    }
+  }
+
+  Future<String> _creditorsOf(Tally t, Map<String, dynamic> f) async {
+    final list = await t.creditors('${f['tally_company']}');
+    await supabase.rpc('tally_set_creditors', params: {
+      'p_firm': f['id'],
+      'p_rows': [
+        for (final c in list) {'name': c.name, 'group': c.group, 'balance': c.balance},
+      ],
+    });
+    return '${f['name']}: ${list.length} suppliers';
+  }
+
+  /// Suppliers' balances only (asked from Workship). Light: one ledger list per firm.
+  Future<void> syncCreditors() async {
+    if (busy.value || paused || _billing) return;
+    busy.value = true;
+    final done = <String>[];
+    try {
+      final url = await _setting('tally_url');
+      final t = Tally(url ?? 'http://localhost:9000');
+      final firms = List<Map<String, dynamic>>.from(await supabase.from('firms').select().order('sort_order'));
+      final open = (await t.companies()).map((c) => c.toLowerCase()).toSet();
+      for (final f in firms) {
+        if (open.isNotEmpty && !open.contains('${f['tally_company']}'.toLowerCase())) continue;
+        status.value = 'Reading ${f['name']} suppliers from Tally…';
+        try {
+          done.add(await _creditorsOf(t, f));
+        } catch (e) {
+          done.add('${f['name']}: suppliers not read: ${niceError(e)}');
+        }
+        await Future.delayed(const Duration(seconds: 3));
+      }
+    } catch (e) {
+      done.add('Tally not reachable: ${niceError(e)}');
+    } finally {
+      final msg = '${DateFormat('d MMM, h:mm a').format(DateTime.now())} · ${done.join(' · ')}';
+      status.value = 'Suppliers: $msg';
+      try {
+        await supabase.from('settings').upsert({'key': 'creditors_status', 'value': msg});
+      } catch (_) {}
+      busy.value = false;
     }
   }
 
@@ -207,6 +259,12 @@ class TallySync {
           done.add('${f['name']}: items / parties not read: ${niceError(e)}');
           continue;
         }
+        // suppliers' balances (for Workship)
+        try {
+          await Future.delayed(const Duration(seconds: 3));
+          status.value = 'Reading ${f['name']} suppliers from Tally…';
+          await _creditorsOf(t, f);
+        } catch (_) {} // database update 38 not run yet, or Tally slow: the rest goes on
         final normal = '${f['normal_level'] ?? 'Common'}';
         status.value = 'Saving ${f['name']}…';
         final r = await supabase.rpc('tally_sync_firm', params: {

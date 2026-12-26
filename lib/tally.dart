@@ -304,6 +304,27 @@ $voucherXml
     ].where((l) => l.name.isNotEmpty).toList();
   }
 
+  /// Suppliers (Sundry Creditors) with what we owe them: credit balance = positive.
+  Future<List<TallyLedger>> creditors(String company) async {
+    final doc = await collection(
+      type: 'Ledger',
+      company: company,
+      childOf: r'$$GroupSundryCreditors',
+      belongsTo: true,
+      fetch: ['Name', 'Parent', 'ClosingBalance'],
+      timeout: const Duration(seconds: 150),
+    );
+    return [
+      for (final e in doc.findAllElements('LEDGER'))
+        TallyLedger(
+          name: (e.getAttribute('NAME') ?? '').trim(),
+          group: e.getElement('PARENT')?.innerText.trim() ?? '',
+          // Tally writes credit balances as positive numbers: what we owe the supplier
+          balance: number(e.getElement('CLOSINGBALANCE')?.innerText ?? ''),
+        ),
+    ].where((l) => l.name.isNotEmpty).toList();
+  }
+
   /// Bills and receipts of the outlets (vouchers that have a party), between two dates.
   /// debit = the outlet owes more (invoice), credit = paid / credit note.
   /// [parties]: only these party ledgers (e.g. the outlets on TEST bills); null = all.
