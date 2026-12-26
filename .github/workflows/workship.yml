@@ -98,7 +98,8 @@ jobs:
           if [ ! -d windows ]; then flutter create --platforms=windows --org com.khatri --project-name workship . ; fi
           # local_auth (fingerprint lock) needs this with the newer Visual Studio
           grep -q _SILENCE_EXPERIMENTAL_COROUTINE windows/CMakeLists.txt || \
-            printf '\nadd_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)\n' >> windows/CMakeLists.txt
+            sed -i '/^project(/a add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)' windows/CMakeLists.txt
+          grep -n "SILENCE\|^project" windows/CMakeLists.txt
           # window title
           sed -i 's/L"workship"/L"Workship"/' windows/runner/main.cpp || true
           # logo as the .exe icon
