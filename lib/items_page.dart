@@ -712,7 +712,8 @@ class OutletPickerState extends State<OutletPicker> {
   Widget build(BuildContext context) {
     final shown = [
       for (final p in widget.parties)
-        if ('${p['name']}'.toLowerCase().contains(_q.toLowerCase())) p
+        // any word order: "wrapstick singhana" finds "Singhana Wrapstick"
+        if (_q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every('${p['name']}'.toLowerCase().contains)) p
     ];
     return AlertDialog(
       title: Text(widget.title),
