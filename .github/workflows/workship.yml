@@ -25,6 +25,9 @@ env:
 jobs:
   android:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,22 +74,74 @@ jobs:
       - run: mkdir -p out && cp ws/build/app/outputs/flutter-apk/app-release.apk "out/Workship_phone_v${{ steps.v.outputs.build }}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: workship
+          name: workship-android
           path: out/
           retention-days: 14
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ujratapp/Workship-
+          ref: main
+          path: ws
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Add the Windows part (only if the repo has none yet)
+        working-directory: ws
+        shell: bash
+        run: |
+          if [ ! -d windows ]; then flutter create --platforms=windows --org com.khatri --project-name workship . ; fi
+          # local_auth (fingerprint lock) needs this with the newer Visual Studio
+          grep -q _SILENCE_EXPERIMENTAL_COROUTINE windows/CMakeLists.txt || \
+            printf '\nadd_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)\n' >> windows/CMakeLists.txt
+          # window title
+          sed -i 's/L"workship"/L"Workship"/' windows/runner/main.cpp || true
+          # logo as the .exe icon
+          python3 -c "from PIL import Image; Image.open('assets/images/workship_logo.png').save('windows/runner/resources/app_icon.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])" || true
+      - working-directory: ws
+        run: flutter pub get
+      - working-directory: ws
+        run: flutter build windows --release
+      - name: Pack
+        shell: bash
+        working-directory: ws
+        run: |
+          b=$(grep -E '^version:' pubspec.yaml | head -1 | sed -E 's/.*\+([0-9]+).*/\1/')
+          mkdir -p ../out
+          cd build/windows/x64/runner/Release && 7z a -tzip "../../../../../../out/Workship_windows_v$b.zip" . > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workship-windows
+          path: out/
+          retention-days: 14
+
+  publish:
+    if: inputs.publish
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
       - name: Publish (pre-release "workship-latest")
-        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.v.outputs.version }}
-          BUILD: ${{ steps.v.outputs.build }}
+          VERSION: ${{ needs.android.outputs.version }}
+          BUILD: ${{ needs.android.outputs.build }}
         run: |
-          base="https://github.com/$GITHUB_REPOSITORY/releases/download/workship-latest/"
+          ls -l out
           python3 - <<'PY'
           import json, os
           b = int(os.environ['BUILD'])
+          base = 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/releases/download/workship-latest/'
           info = {'version': os.environ['VERSION'], 'build': b, 'notes': None, 'required': False,
-                  'files': {'android': 'https://github.com/' + os.environ['GITHUB_REPOSITORY'] + '/releases/download/workship-latest/Workship_phone_v%d.apk' % b}}
+                  'files': {'android': base + 'Workship_phone_v%d.apk' % b, 'windows': base + 'Workship_windows_v%d.zip' % b}}
           json.dump(info, open('out/version.json', 'w'), indent=1)
           print(json.dumps(info, indent=1))
           PY
