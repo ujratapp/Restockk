@@ -1,0 +1,3 @@
+-- Restockk database update 39 (applied): Workship home-screen widget "Supplier dues".
+-- widget_keys (hash of a phone-only key), widget_key_set / widget_key_clear (owner), widget_top_dues(p_key) → top 8 + total.
+-- See the migration "restockk_39_workship_widget" in Supabase for the full SQL.
