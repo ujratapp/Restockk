@@ -357,6 +357,11 @@ $voucherXml
       final guid = tx(v, 'GUID');
       final date = tx(v, 'DATE');
       if (party.isEmpty || guid.isEmpty || date.length != 8) continue;
+      // only the dates asked for (in case Tally sends more)
+      final d = DateTime.tryParse('${date.substring(0, 4)}-${date.substring(4, 6)}-${date.substring(6, 8)}');
+      if (d == null || d.isBefore(DateTime(from.year, from.month, from.day)) || d.isAfter(DateTime(to.year, to.month, to.day))) {
+        continue;
+      }
       // the party's own line decides debit / credit (Tally: negative = debit)
       double? amt;
       for (final le in v.descendantElements.where((x) => x.name.local.endsWith('LEDGERENTRIES.LIST'))) {

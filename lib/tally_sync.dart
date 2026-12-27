@@ -314,7 +314,7 @@ class TallySync {
           await Future.delayed(const Duration(seconds: 10)); // let Tally breathe between requests
           final lastFail = DateTime.tryParse(await getS(failKey) ?? '');
           if (lastFail != null && now.difference(lastFail).inMinutes < 60) {
-            done.add('bills: waiting a little (Tally was slow)');
+            done.add('bills: waiting a little (last try: ${await getS('entries_error_${f['id']}') ?? 'Tally was slow'})');
           } else {
             var upto = DateTime.tryParse(await getS(uptoKey) ?? '');
             if (upto != null && upto.isBefore(fyStart)) upto = fyStart.subtract(const Duration(days: 1));
@@ -349,6 +349,7 @@ class TallySync {
                 done.add('${e['entries']} bills/receipts saved, Tally sent ${list.length} (${day(from)} to ${day(to)})');
               } catch (e) {
                 await supabase.from('settings').upsert({'key': failKey, 'value': now.toIso8601String()});
+                await supabase.from('settings').upsert({'key': 'entries_error_${f['id']}', 'value': niceError(e)});
                 rethrow;
               }
               if (!catchingUp) break; // up to date: the last 7 days were read again
