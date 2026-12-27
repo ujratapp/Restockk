@@ -322,6 +322,30 @@ class _TallyPageState extends State<TallyPage> {
                   ),
                 ),
               ]),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.date_range),
+                  label: const Text('Sync a date range (older edits)'),
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final r = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(now.month >= 4 ? now.year : now.year - 1, 4, 1),
+                      lastDate: now,
+                      helpText: 'Bills & payments to read again from Tally',
+                    );
+                    if (r == null) return;
+                    await TallySync.instance.askRange(from: r.start, to: r.end);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          content: Text('The store computer will read those dates from Tally (within 30 seconds).')));
+                    }
+                  },
+                ),
+                const Text('Every sync reads the last 7 days (with items). Older edits: use this.',
+                    style: TextStyle(fontSize: 12, color: Colors.black54)),
+              ]),
               ValueListenableBuilder<bool>(
                 valueListenable: TallySync.instance.auto,
                 builder: (_, on, _) => ValueListenableBuilder<String>(

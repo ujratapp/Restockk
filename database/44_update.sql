@@ -1,0 +1,2 @@
+-- Restockk database update 44 (applied): tally_sync_entries(p_party) — refresh one outlet without touching others; light reads keep saved item lines.
+-- Rules (27 Dec): every sync = last 7 days with items; rest of the year once as ledger; older edits via 'Sync a date range' / 'Refresh this outlet'.

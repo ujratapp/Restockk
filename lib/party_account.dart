@@ -11,6 +11,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import 'config.dart';
+import 'tally_sync.dart';
 import 'home.dart';
 import 'invoice_pdf.dart';
 import 'orders_page.dart' show OrderDetailPage;
@@ -97,6 +98,34 @@ class _PartyAccountPageState extends State<PartyAccountPage> {
       _error = niceError(e);
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  bool _tallyBusy = false;
+
+  /// Store / owner: the store computer reads only this outlet's bills and payments (whole year).
+  Future<void> _refreshFromTally() async {
+    setState(() => _tallyBusy = true);
+    final msg = ScaffoldMessenger.of(context);
+    try {
+      await TallySync.instance.askRange(partyId: widget.partyId);
+      msg.showSnackBar(const SnackBar(content: Text('Asked the store computer to read this outlet from Tally…')));
+      String st = '';
+      for (var i = 0; i < 40; i++) {
+        await Future.delayed(const Duration(seconds: 5));
+        st = '${(await supabase.from('settings').select().eq('key', 'entries_request_status').maybeSingle())?['value'] ?? ''}';
+        if (st.startsWith('Done') || st.startsWith('Problem')) break;
+      }
+      if (!mounted) return;
+      msg.showSnackBar(SnackBar(
+          content: Text(st.startsWith('Done') || st.startsWith('Problem')
+              ? st
+              : 'The store computer has not answered yet (is it on with Restockk and Tally open?)')));
+      await _load();
+    } catch (e) {
+      msg.showSnackBar(SnackBar(content: Text(niceError(e))));
+    } finally {
+      if (mounted) setState(() => _tallyBusy = false);
+    }
   }
 
   double get _outstanding => _balances.fold(0, (t, b) => t + n(b['outstanding']));
@@ -548,6 +577,14 @@ class _PartyAccountPageState extends State<PartyAccountPage> {
         actions: [
           if (widget.partyId == null) const LogoutButton(),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _load),
+          if (widget.partyId != null && Me.isStaff)
+            IconButton(
+              tooltip: 'Refresh this outlet from Tally (whole year)',
+              icon: _tallyBusy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.cloud_sync_outlined),
+              onPressed: _tallyBusy ? null : _refreshFromTally,
+            ),
           IconButton(
             tooltip: 'PDF statement',
             icon: const Icon(Icons.picture_as_pdf_outlined),

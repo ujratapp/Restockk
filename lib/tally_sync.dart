@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -112,6 +113,141 @@ class TallySync {
   Future<String?> _setting(String k) async =>
       (await supabase.from('settings').select().eq('key', k).maybeSingle())?['value']?.toString();
 
+  static String _day(DateTime x) => x.toIso8601String().substring(0, 10);
+
+  /// One read of bills / payments for [firm] between [from] and [to], saved to Restockk.
+  Future<int> _entriesPiece(Tally t, String company, Map<String, dynamic> f, DateTime from, DateTime to,
+      {bool withItems = false, String? ledger, String? partyId}) async {
+    final list = await t.vouchers(company, from, to,
+        withItems: withItems, parties: ledger == null ? null : [ledger]);
+    if (!withItems) {
+      for (final e in list) {
+        e.remove('items'); // keep the item lines already saved
+      }
+    }
+    final r = await supabase.rpc('tally_sync_entries', params: {
+      'p_firm': f['id'],
+      'p_from': _day(from),
+      'p_to': _day(to),
+      'p_entries': list,
+      if (partyId != null) 'p_party': partyId,
+    });
+    return ((r as Map?)?['entries'] as num? ?? 0).toInt();
+  }
+
+  Future<void> _readEntries(Tally t, String company, Map<String, dynamic> f, List<String> done) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yearStart = DateTime(now.month >= 4 ? now.year : now.year - 1, 4, 1);
+    final failKey = 'entries_fail_${f['id']}';
+    final errKey = 'entries_error_${f['id']}';
+    final lastFail = DateTime.tryParse(await _setting(failKey) ?? '');
+    if (lastFail != null && now.difference(lastFail).inMinutes < 30) {
+      done.add('bills: waiting a little (last try: ${await _setting(errKey) ?? 'Tally was slow'})');
+      return;
+    }
+    try {
+      // 1. last 7 days with item lines
+      await Future.delayed(const Duration(seconds: 5));
+      var from = today.subtract(const Duration(days: 6));
+      if (from.isBefore(yearStart)) from = yearStart;
+      status.value = 'Reading ${f['name']} bills ${_day(from)} to ${_day(today)}…';
+      final n = await _entriesPiece(t, company, f, from, today, withItems: true);
+      done.add('bills (last 7 days): $n');
+      // 2. the rest of the year, once, as a ledger (no item lines)
+      final key = 'ledger3_upto_${f['id']}';
+      var upto = DateTime.tryParse(await _setting(key) ?? '');
+      if (upto != null && upto.isBefore(yearStart)) upto = null; // new financial year
+      final end = today.subtract(const Duration(days: 7));
+      for (var piece = 0; piece < 4; piece++) {
+        final a = upto == null ? yearStart : upto!.add(const Duration(days: 1));
+        if (a.isAfter(end)) break;
+        var b = a.add(const Duration(days: 29));
+        if (b.isAfter(end)) b = end;
+        await Future.delayed(const Duration(seconds: 10)); // let Tally breathe
+        status.value = 'Reading ${f['name']} ledger ${_day(a)} to ${_day(b)}…';
+        final m = await _entriesPiece(t, company, f, a, b);
+        await supabase.from('settings').upsert({'key': key, 'value': _day(b)});
+        upto = b;
+        done.add('ledger ${_day(a)} to ${_day(b)}: $m');
+      }
+      // a new financial year: drop the old year's entries
+      await supabase.from('party_entries').delete().eq('firm_id', f['id']).lt('vch_date', _day(yearStart));
+    } catch (e) {
+      await supabase.from('settings').upsert({'key': failKey, 'value': now.toIso8601String()});
+      await supabase.from('settings').upsert({'key': errKey, 'value': niceError(e)});
+      done.add('bills not read: ${niceError(e)}');
+    }
+  }
+
+  /// Store: "Sync a date range" (all outlets) or "Refresh this outlet" (one outlet, whole year).
+  Future<void> syncRange(Map<String, dynamic> req) async {
+    if (busy.value) return;
+    busy.value = true;
+    final done = <String>[];
+    try {
+      final url = await _setting('tally_url');
+      final t = Tally(url ?? 'http://localhost:9000');
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final yearStart = DateTime(now.month >= 4 ? now.year : now.year - 1, 4, 1);
+      String? ledger, partyId;
+      if (req['party'] != null) {
+        final p = await supabase.from('parties').select('id, name, tally_ledger').eq('id', req['party']).single();
+        ledger = '${p['tally_ledger'] ?? p['name']}';
+        partyId = '${p['id']}';
+      }
+      var from = DateTime.tryParse('${req['from'] ?? ''}') ?? yearStart;
+      var to = DateTime.tryParse('${req['to'] ?? ''}') ?? today;
+      if (from.isBefore(yearStart)) from = yearStart;
+      if (to.isAfter(today)) to = today;
+      final firms = List<Map<String, dynamic>>.from(await supabase.from('firms').select().order('sort_order'));
+      for (final f in firms) {
+        final company = '${f['tally_company'] ?? ''}';
+        if (company.isEmpty) continue;
+        var n = 0;
+        // one outlet: one read for the whole range (light); all outlets: 10 days per piece
+        final step = partyId != null ? 400 : 10;
+        for (var a = from; !a.isAfter(to); a = a.add(Duration(days: step))) {
+          var b = a.add(Duration(days: step - 1));
+          if (b.isAfter(to)) b = to;
+          status.value = 'Reading ${f['name']} ${ledger ?? 'all outlets'} ${_day(a)} to ${_day(b)}…';
+          n += await _entriesPiece(t, company, f, a, b,
+              withItems: partyId != null, ledger: ledger, partyId: partyId);
+          await Future.delayed(const Duration(seconds: partyId != null ? 2 : 8));
+        }
+        done.add('${f['name']}: $n');
+      }
+      await supabase.from('settings').upsert({
+        'key': 'entries_request_status',
+        'value': 'Done ${DateFormat('d MMM, h:mm a').format(DateTime.now())} · ${ledger ?? 'all outlets'} '
+            '${_day(from)} to ${_day(to)} · ${done.join(' · ')}',
+      });
+    } catch (e) {
+      await supabase.from('settings').upsert({
+        'key': 'entries_request_status',
+        'value': 'Problem ${DateFormat('d MMM, h:mm a').format(DateTime.now())}: ${niceError(e)}',
+      });
+    } finally {
+      busy.value = false;
+      status.value = 'Ready';
+    }
+  }
+
+  /// Anywhere: ask the store computer to read bills for a date range / one outlet.
+  Future<void> askRange({String? partyId, DateTime? from, DateTime? to}) async {
+    await supabase.from('settings').upsert({
+      'key': 'entries_request',
+      'value': jsonEncode({
+        'id': DateTime.now().toUtc().toIso8601String(),
+        if (partyId != null) 'party': partyId,
+        if (from != null) 'from': _day(from),
+        if (to != null) 'to': _day(to),
+      }),
+    });
+    await supabase.from('settings').upsert({'key': 'entries_request_status', 'value': 'Waiting for the store computer…'});
+  }
+
   /// Read back the bills just made in Tally and save them for the outlet app.
   Future<String> _readBack(Tally t, List<Map<String, dynamic>> sent, bool test) async {
     var saved = 0;
@@ -148,6 +284,15 @@ class TallySync {
       if (cr != null && cr.isNotEmpty && cr != await _setting('creditors_request_done')) {
         await supabase.from('settings').upsert({'key': 'creditors_request_done', 'value': cr});
         await syncCreditors();
+      }
+    } catch (_) {}
+    if (busy.value || paused || _billing) return;
+    try {
+      // "Sync a date range" / "Refresh this outlet"
+      final er = await _setting('entries_request');
+      if (er != null && er.isNotEmpty && er != await _setting('entries_request_done')) {
+        await supabase.from('settings').upsert({'key': 'entries_request_done', 'value': er});
+        await syncRange(Map<String, dynamic>.from(jsonDecode(er) as Map));
       }
     } catch (_) {}
     if (busy.value || paused || _billing) return;
@@ -298,104 +443,11 @@ class TallySync {
           ];
           if (boxes.isNotEmpty) await supabase.rpc('tally_set_boxes', params: {'p_firm': f['id'], 'p_rows': boxes});
         } catch (_) {} // database update 25 not run yet
-        // bills and receipts of the outlets (for their ledger and invoices in the app).
-        // Read in SMALL pieces so Tally never freezes: the year is filled 1 month per sync,
-        // after that only the last 10 days are read again.
-        try {
-          final now = DateTime.now();
-          final today = DateTime(now.year, now.month, now.day);
-          // only the LAST 30 DAYS of bills are kept in Restockk (light on Tally);
-          // older bills: outlets save the PDFs, or ask the store
-          final fyStart = today.subtract(const Duration(days: 30));
-          Future<String?> getS(String k) async =>
-              (await supabase.from('settings').select().eq('key', k).maybeSingle())?['value']?.toString();
-          final uptoKey = 'entries3_upto_${f['id']}'; // v3: read the last 30 days again (now with extra charges)
-          final failKey = 'entries_fail_${f['id']}';
-          await Future.delayed(const Duration(seconds: 10)); // let Tally breathe between requests
-          final lastFail = DateTime.tryParse(await getS(failKey) ?? '');
-          if (lastFail != null && now.difference(lastFail).inMinutes < 60) {
-            done.add('bills: waiting a little (last try: ${await getS('entries_error_${f['id']}') ?? 'Tally was slow'})');
-          } else {
-            var upto = DateTime.tryParse(await getS(uptoKey) ?? '');
-            if (upto != null && upto.isBefore(fyStart)) upto = fyStart.subtract(const Duration(days: 1));
-            String day(DateTime x) => x.toIso8601String().substring(0, 10);
-            // once a day sync: catch up in several small pieces (5 days each, a pause between them)
-            for (var piece = 0; piece < 8; piece++) {
-              final catchingUp = upto == null || upto!.isBefore(today.subtract(const Duration(days: 7)));
-              late DateTime from, to;
-              if (catchingUp) {
-                from = upto == null ? fyStart : upto!.add(const Duration(days: 1));
-                to = from.add(const Duration(days: 5));
-                if (to.isAfter(today)) to = today;
-              } else {
-                from = today.subtract(const Duration(days: 7));
-                if (from.isBefore(fyStart)) from = fyStart;
-                to = today;
-              }
-              if (piece > 0) await Future.delayed(const Duration(seconds: 10)); // let Tally breathe
-              status.value = 'Reading ${f['name']} bills ${day(from)} to ${day(to)}…';
-              try {
-                final list = await t.vouchers(company, from, to);
-                final e = await supabase.rpc('tally_sync_entries', params: {
-                  'p_firm': f['id'],
-                  'p_from': day(from),
-                  'p_to': day(to),
-                  'p_entries': list,
-                });
-                if (catchingUp) {
-                  await supabase.from('settings').upsert({'key': uptoKey, 'value': day(to)});
-                  upto = to;
-                }
-                done.add('${e['entries']} bills/receipts saved, Tally sent ${list.length} (${day(from)} to ${day(to)})');
-              } catch (e) {
-                await supabase.from('settings').upsert({'key': failKey, 'value': now.toIso8601String()});
-                await supabase.from('settings').upsert({'key': 'entries_error_${f['id']}', 'value': niceError(e)});
-                rethrow;
-              }
-              if (!catchingUp) break; // up to date: the last 7 days were read again
-            }
-          }
-        } catch (e) {
-          done.add('bills not read: ${niceError(e)}');
-        }
-        // LEDGER for the rest of the financial year (before the last 30 days): no item lines, so it is light.
-        // Read once, one month per sync; old bills keep only date / number / amount.
-        try {
-          final now = DateTime.now();
-          final today = DateTime(now.year, now.month, now.day);
-          final yearStart = DateTime(now.month >= 4 ? now.year : now.year - 1, 4, 1);
-          final detailStart = today.subtract(const Duration(days: 30));
-          final ledKey = 'ledger2_upto_${f['id']}'; // v2: read again for the "Particulars" column
-          var upto = DateTime.tryParse(
-              '${(await supabase.from('settings').select().eq('key', ledKey).maybeSingle())?['value'] ?? ''}');
-          if (upto != null && upto.isBefore(yearStart)) upto = null; // new financial year
-          final from = upto == null ? yearStart : upto.add(const Duration(days: 1));
-          final end = detailStart.subtract(const Duration(days: 1));
-          final lastFail = DateTime.tryParse(
-              '${(await supabase.from('settings').select().eq('key', 'entries_fail_${f['id']}').maybeSingle())?['value'] ?? ''}');
-          final tallySlow = lastFail != null && now.difference(lastFail).inMinutes < 60;
-          if (!tallySlow && !from.isAfter(end)) {
-            var to = from.add(const Duration(days: 30));
-            if (to.isAfter(end)) to = end;
-            String day(DateTime x) => x.toIso8601String().substring(0, 10);
-            await Future.delayed(const Duration(seconds: 10)); // let Tally breathe
-            status.value = 'Reading ${f['name']} ledger ${day(from)} to ${day(to)}…';
-            final list = await t.vouchers(company, from, to, withItems: false);
-            final e = await supabase.rpc('tally_sync_entries', params: {
-              'p_firm': f['id'],
-              'p_from': day(from),
-              'p_to': day(to),
-              'p_entries': list,
-            });
-            await supabase.from('settings').upsert({'key': ledKey, 'value': day(to)});
-            done.add('ledger ${day(from)} to ${day(to)}: ${e['entries']} saved, Tally sent ${list.length}');
-          }
-          // a new financial year: drop the old year's entries
-          await supabase.from('party_entries').delete().eq('firm_id', f['id'])
-              .lt('vch_date', yearStart.toIso8601String().substring(0, 10));
-        } catch (e) {
-          done.add('ledger not read: ${niceError(e)}');
-        }
+        // BILLS & PAYMENTS (rules set 27 Dec):
+        //  1. every sync: the LAST 7 DAYS, with item lines (bill PDFs) — catches new bills, payments, edits
+        //  2. once: the rest of the financial year as a LEDGER (no item lines), 30 days per piece
+        //  3. older edits: the store uses "Sync a date range" / "Refresh this outlet"
+        await _readEntries(t, company, f, done);
       }
       // TEST bills in the app (trial period): read the TEST copy companies, only for the chosen outlets
       try {
