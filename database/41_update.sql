@@ -1,0 +1,2 @@
+-- Restockk database update 41 (applied): Push to invoice only for DISPATCHED orders; bills carry the dispatched quantities.
+-- Supabase migration "restockk_41_invoice_after_dispatch".

@@ -133,19 +133,20 @@ class _OrdersPageState extends State<OrdersPage> {
     if (mounted) setState(() => _loading = false);
   }
 
-  /// Releases all approved orders' bills to Tally (made by the store computer).
+  /// Releases the bills of DISPATCHED orders to Tally (made by the store computer).
   Future<void> _pushInvoices() async {
     if (_toPush == 0) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('No orders are waiting for invoicing.')));
+          .showSnackBar(const SnackBar(content: Text('No dispatched orders are waiting for invoicing. Orders can be invoiced after dispatch.')));
       return;
     }
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Push to invoice?'),
-        content: Text('$_toPush ${_toPush == 1 ? 'order' : 'orders'} will be invoiced in Tally now.\n\n'
-            'Check the companies and quantities first. Later changes to an order will update its bill.'),
+        content: Text('$_toPush dispatched ${_toPush == 1 ? 'order' : 'orders'} will be invoiced in Tally now, '
+            'with the quantities that were dispatched.\n\n'
+            'Orders that are approved or packed but not dispatched yet wait until they are dispatched.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Push to invoice')),
