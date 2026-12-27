@@ -1,0 +1,2 @@
+-- Restockk database update 43 (applied): bills sync no longer times out (bill-rate refresh once per sync, not per row; 120 s limit).
+-- Supabase migration "restockk_43_fast_bill_sync".

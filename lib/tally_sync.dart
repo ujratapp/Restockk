@@ -318,32 +318,40 @@ class TallySync {
           } else {
             var upto = DateTime.tryParse(await getS(uptoKey) ?? '');
             if (upto != null && upto.isBefore(fyStart)) upto = fyStart.subtract(const Duration(days: 1));
-            final catchingUp = upto == null || upto.isBefore(today.subtract(const Duration(days: 7)));
-            late DateTime from, to;
-            if (catchingUp) {
-              from = upto == null ? fyStart : upto.add(const Duration(days: 1));
-              to = from.add(const Duration(days: 5));
-              if (to.isAfter(today)) to = today;
-            } else {
-              from = today.subtract(const Duration(days: 7));
-              if (from.isBefore(fyStart)) from = fyStart;
-              to = today;
-            }
             String day(DateTime x) => x.toIso8601String().substring(0, 10);
-            status.value = 'Reading ${f['name']} bills ${day(from)} to ${day(to)}…';
-            try {
-              final list = await t.vouchers(company, from, to);
-              final e = await supabase.rpc('tally_sync_entries', params: {
-                'p_firm': f['id'],
-                'p_from': day(from),
-                'p_to': day(to),
-                'p_entries': list,
-              });
-              if (catchingUp) await supabase.from('settings').upsert({'key': uptoKey, 'value': day(to)});
-              done.add('${e['entries']} bills/receipts saved, Tally sent ${list.length} (${day(from)} to ${day(to)})');
-            } catch (e) {
-              await supabase.from('settings').upsert({'key': failKey, 'value': now.toIso8601String()});
-              rethrow;
+            // once a day sync: catch up in several small pieces (5 days each, a pause between them)
+            for (var piece = 0; piece < 8; piece++) {
+              final catchingUp = upto == null || upto!.isBefore(today.subtract(const Duration(days: 7)));
+              late DateTime from, to;
+              if (catchingUp) {
+                from = upto == null ? fyStart : upto!.add(const Duration(days: 1));
+                to = from.add(const Duration(days: 5));
+                if (to.isAfter(today)) to = today;
+              } else {
+                from = today.subtract(const Duration(days: 7));
+                if (from.isBefore(fyStart)) from = fyStart;
+                to = today;
+              }
+              if (piece > 0) await Future.delayed(const Duration(seconds: 10)); // let Tally breathe
+              status.value = 'Reading ${f['name']} bills ${day(from)} to ${day(to)}…';
+              try {
+                final list = await t.vouchers(company, from, to);
+                final e = await supabase.rpc('tally_sync_entries', params: {
+                  'p_firm': f['id'],
+                  'p_from': day(from),
+                  'p_to': day(to),
+                  'p_entries': list,
+                });
+                if (catchingUp) {
+                  await supabase.from('settings').upsert({'key': uptoKey, 'value': day(to)});
+                  upto = to;
+                }
+                done.add('${e['entries']} bills/receipts saved, Tally sent ${list.length} (${day(from)} to ${day(to)})');
+              } catch (e) {
+                await supabase.from('settings').upsert({'key': failKey, 'value': now.toIso8601String()});
+                rethrow;
+              }
+              if (!catchingUp) break; // up to date: the last 7 days were read again
             }
           }
         } catch (e) {
