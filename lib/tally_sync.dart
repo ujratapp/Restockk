@@ -214,7 +214,7 @@ class TallySync {
           status.value = 'Reading ${f['name']} ${ledger ?? 'all outlets'} ${_day(a)} to ${_day(b)}…';
           n += await _entriesPiece(t, company, f, a, b,
               withItems: partyId != null, ledger: ledger, partyId: partyId);
-          await Future.delayed(const Duration(seconds: partyId != null ? 2 : 8));
+          await Future.delayed(Duration(seconds: partyId != null ? 2 : 8));
         }
         done.add('${f['name']}: $n');
       }
