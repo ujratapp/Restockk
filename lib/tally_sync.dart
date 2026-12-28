@@ -118,8 +118,18 @@ class TallySync {
   /// One read of bills / payments for [firm] between [from] and [to], saved to Restockk.
   Future<int> _entriesPiece(Tally t, String company, Map<String, dynamic> f, DateTime from, DateTime to,
       {bool withItems = false, String? ledger, String? partyId}) async {
-    final list = await t.vouchers(company, from, to,
-        withItems: withItems, parties: ledger == null ? null : [ledger]);
+    List<Map<String, dynamic>> list;
+    try {
+      list = await t.vouchers(company, from, to, withItems: withItems, parties: ledger == null ? null : [ledger]);
+    } catch (e) {
+      if (!withItems) rethrow;
+      // item lines too heavy for Tally right now: at least bring the bills and payments (no item lines)
+      withItems = false;
+      await Future.delayed(const Duration(seconds: 10));
+      list = await t.vouchers(company, from, to, parties: ledger == null ? null : [ledger]);
+    }
+    // Tally sent nothing: keep what is saved (never wipe a range on an empty answer)
+    if (list.isEmpty) return 0;
     if (!withItems) {
       for (final e in list) {
         e.remove('items'); // keep the item lines already saved

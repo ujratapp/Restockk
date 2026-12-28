@@ -134,7 +134,7 @@ class Tally {
 <STATICVARIABLES>
 <SVEXPORTFORMAT>\$\$SysName:XML</SVEXPORTFORMAT>
 ${company == null ? '' : '<SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY>'}
-${vars.entries.map((e) => '<${e.key}>${esc(e.value)}</${e.key}>').join()}
+${vars.entries.map((e) => e.key.endsWith('DATE') ? '<${e.key} TYPE="Date">${esc(e.value)}</${e.key}>' : '<${e.key}>${esc(e.value)}</${e.key}>').join()}
 </STATICVARIABLES>
 <TDL><TDLMESSAGE>
 <COLLECTION NAME="WSList" ISMODIFY="No">
