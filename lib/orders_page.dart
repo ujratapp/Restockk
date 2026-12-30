@@ -996,7 +996,19 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
             FilledButton(
-              onPressed: uploading.isNotEmpty ? null : () => Navigator.pop(c, true),
+              onPressed: uploading.isNotEmpty
+                  ? null
+                  : () {
+                      // the outlet's alarm needs the time the bus reaches (not for self pickup)
+                      final self = RegExp(r'^\s*(self|pickup|pick up|khud)\b', caseSensitive: false).hasMatch(busName.text);
+                      if (arr == null && !self) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                            content: Text('Please set "Reaches at" — the outlet gets an alarm 15 minutes before the bus. '
+                                '(For self pickup write SELF in the bus name.)')));
+                        return;
+                      }
+                      Navigator.pop(c, true);
+                    },
               child: const Text('Save & dispatch'),
             ),
           ],

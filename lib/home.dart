@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'alert.dart';
 import 'auto_print.dart';
 import 'app_lock.dart';
+import 'bus_background.dart';
 import 'config.dart';
 import 'items_page.dart';
 import 'logins_page.dart';
@@ -451,6 +452,8 @@ class _PartyShellState extends State<PartyShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    startBusBackground(); // bus notice + alarm even when the app is closed
+    Future.delayed(const Duration(seconds: 3), checkDispatchedOrders);
     Future.delayed(const Duration(seconds: 2), () => _checkCredit(force: true));
     _creditTimer = Timer.periodic(const Duration(hours: 2), (_) => _checkCredit(force: true));
   }

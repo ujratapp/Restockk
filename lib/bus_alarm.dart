@@ -36,9 +36,12 @@ class BusAlarm {
       tzdata.initializeTimeZones();
       await _plugin.initialize(
           const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
-      final a = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      await a?.requestNotificationsPermission();
       _ready = true;
+      try {
+        // asking needs the app on screen; in the background check this is skipped
+        final a = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+        await a?.requestNotificationsPermission();
+      } catch (_) {}
     } catch (e) {
       debugPrint('Bus alarm could not start: $e');
     }

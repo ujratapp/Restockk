@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'bus_alarm.dart';
+import 'bus_background.dart';
 import 'config.dart';
 import 'home.dart';
 import 'order_share.dart';
@@ -113,7 +114,11 @@ class PartyOrdersPageState extends State<PartyOrdersPage> with WidgetsBindingObs
               content: Text('Order #${o['order_no']}: ${_statusText('${o['status']}')}'),
               duration: const Duration(seconds: 5),
             ));
-            BusAlarm.notify(o, _hindiStatus('${o['status']}'));
+            if (o['status'] == 'dispatched') {
+              checkDispatchedOrders(); // one notice per dispatch (also used when the app is closed)
+            } else {
+              BusAlarm.notify(o, _hindiStatus('${o['status']}'));
+            }
           }
         }
       }
