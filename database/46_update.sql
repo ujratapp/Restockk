@@ -1,0 +1,1 @@
+-- Restockk database update 46 (applied): delete_order(p_id) — only never-approved orders (placed / rejected / cancelled), no Tally bill.

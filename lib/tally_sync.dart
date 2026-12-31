@@ -535,6 +535,19 @@ class TallySync {
       : v.toStringAsFixed(3).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
 
   /// The Bill of Supply as Tally XML (no tax: composition firms).
+  /// batches read from Tally for the items of the bill being made (item name -> batches with stock)
+  static Map<String, List<({String name, String godown, double qty})>> _batches = {};
+
+  /// Read the batches of every item on the bill (only items Tally keeps batch-wise answer).
+  Future<void> _loadBatches(Tally t, String company, Map<String, dynamic> q) async {
+    _batches = {};
+    for (final l in List<Map<String, dynamic>>.from(q['lines'] as List? ?? [])) {
+      final item = '${l['item']}';
+      if (_batches.containsKey(item)) continue;
+      _batches[item] = await t.batches(company, item);
+    }
+  }
+
   static String _voucher(Map<String, dynamic> q, Map<String, dynamic> f, String action) {
     String e(Object? v) => Tally.esc('${v ?? ''}');
     final remote = 'wrapstock-${q['order_id']}-${q['firm_id']}';
@@ -557,14 +570,37 @@ class TallySync {
       final unit = '${l['unit'] ?? ''}'.trim();
       final qty = ' ${_qty(l['qty'] as num)}${unit.isEmpty ? '' : ' $unit'}';
       final rate = '${_amt(l['rate'] as num)}${unit.isEmpty ? '' : '/$unit'}';
+      // batch: the batches that have stock in Tally (oldest first); none known -> Primary Batch
+      final alloc = StringBuffer();
+      final have = _batches['${l['item']}'] ?? const [];
+      var left = (l['qty'] as num).toDouble();
+      final r1 = (l['rate'] as num).toDouble();
+      if (have.isNotEmpty && left > 0) {
+        num used = 0;
+        for (var i = 0; i < have.length && left > 0.0001; i++) {
+          final b = have[i];
+          final last = i == have.length - 1;
+          final take = last ? left : (b.qty < left ? b.qty : left); // the last batch takes the rest
+          left -= take;
+          final q1 = ' ${_qty(take)}${unit.isEmpty ? '' : ' $unit'}';
+          final amt = left <= 0.0001 ? amount - used : take * r1; // last piece takes the rounding
+          used += amt;
+          alloc.write('<BATCHALLOCATIONS.LIST><GODOWNNAME>${b.godown.isEmpty ? godown : e(b.godown)}</GODOWNNAME>'
+              '<BATCHNAME>${e(b.name)}</BATCHNAME>'
+              '<AMOUNT>${_amt(amt)}</AMOUNT><ACTUALQTY>${e(q1)}</ACTUALQTY><BILLEDQTY>${e(q1)}</BILLEDQTY>'
+              '</BATCHALLOCATIONS.LIST>');
+        }
+      } else {
+        alloc.write('<BATCHALLOCATIONS.LIST><GODOWNNAME>$godown</GODOWNNAME><BATCHNAME>Primary Batch</BATCHNAME>'
+            '<AMOUNT>${_amt(amount)}</AMOUNT><ACTUALQTY>${e(qty)}</ACTUALQTY><BILLEDQTY>${e(qty)}</BILLEDQTY>'
+            '</BATCHALLOCATIONS.LIST>');
+      }
       inv.write('<ALLINVENTORYENTRIES.LIST>'
           '<STOCKITEMNAME>${e(l['item'])}</STOCKITEMNAME>'
           '<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>'
           '<RATE>${e(rate)}</RATE><AMOUNT>${_amt(amount)}</AMOUNT>'
           '<ACTUALQTY>${e(qty)}</ACTUALQTY><BILLEDQTY>${e(qty)}</BILLEDQTY>'
-          '<BATCHALLOCATIONS.LIST><GODOWNNAME>$godown</GODOWNNAME><BATCHNAME>Primary Batch</BATCHNAME>'
-          '<AMOUNT>${_amt(amount)}</AMOUNT><ACTUALQTY>${e(qty)}</ACTUALQTY><BILLEDQTY>${e(qty)}</BILLEDQTY>'
-          '</BATCHALLOCATIONS.LIST>'
+          '$alloc'
           '<ACCOUNTINGALLOCATIONS.LIST><LEDGERNAME>$sales</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>'
           '<AMOUNT>${_amt(amount)}</AMOUNT></ACCOUNTINGALLOCATIONS.LIST>'
           '</ALLINVENTORYENTRIES.LIST>');
@@ -834,6 +870,7 @@ class TallySync {
           continue;
         }
         var action = q['tally_guid'] == null ? 'Create' : 'Alter';
+        await _loadBatches(t, company, q);
         var r = await t.importVoucher(company, _voucher(q, f, action));
         // new outlet made in the app: create its ledger in this Tally company, then try again
         final ledger = '${q['party_ledger']}'.trim();

@@ -464,6 +464,43 @@ $voucherXml
     ].where((v) => v.$1.isNotEmpty).toList();
   }
 
+  /// Batches of one stock item that still have stock (oldest first). Empty = not batch-wise / unknown.
+  Future<List<({String name, String godown, double qty})>> batches(String company, String item) async {
+    for (final type in ['Batch : StockItem', 'Batch']) {
+      try {
+        final doc = await collection(
+          type: type,
+          company: company,
+          childOf: esc(item),
+          fetch: ['Name', 'BatchName', 'GodownName', 'ClosingBalance', 'MfdOn'],
+          timeout: const Duration(seconds: 20),
+        );
+        final out = <({String name, String godown, double qty, String mfd})>[];
+        for (final e in doc.findAllElements('BATCH')) {
+          final name = (e.getAttribute('NAME') ?? e.getElement('BATCHNAME')?.innerText ?? '').trim();
+          final qty = number(e.getElement('CLOSINGBALANCE')?.innerText ?? '');
+          if (name.isEmpty || qty <= 0) continue;
+          out.add((
+            name: name,
+            godown: (e.getElement('GODOWNNAME')?.innerText ?? '').trim(),
+            qty: qty,
+            mfd: (e.getElement('MFDON')?.innerText ?? '').trim(),
+          ));
+        }
+        if (out.isEmpty) continue;
+        // oldest first; "Primary Batch" last
+        out.sort((a, b) {
+          final pa = a.name.toLowerCase() == 'primary batch', pb = b.name.toLowerCase() == 'primary batch';
+          if (pa != pb) return pa ? 1 : -1;
+          final c = a.mfd.compareTo(b.mfd);
+          return c != 0 ? c : a.name.compareTo(b.name);
+        });
+        return [for (final b in out) (name: b.name, godown: b.godown, qty: b.qty)];
+      } catch (_) {}
+    }
+    return [];
+  }
+
   /// Godowns (stock locations)
   Future<List<String>> godowns(String company) async {
     final doc = await collection(type: 'Godown', company: company, fetch: ['Name']);

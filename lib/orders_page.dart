@@ -814,6 +814,39 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     }, 'Order rejected');
   }
 
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        icon: Icon(Icons.delete_outline, color: Colors.red.shade700, size: 36),
+        title: Text('Delete order #${_order!['order_no']}?'),
+        content: const Text('This order was never approved. It will be removed for the store and the outlet.\n\n'
+            'This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep it')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await supabase.rpc('delete_order', params: {'p_id': widget.orderId});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Order #${_order!['order_no']} deleted.')));
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(niceError(e))));
+      }
+    }
+  }
+
   Future<void> _print({bool choose = false}) async {
     if (_order == null) return;
     try {
@@ -1492,6 +1525,15 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     }
     if (_staff && _status == 'placed') {
       b.add(OutlinedButton.icon(onPressed: _reject, icon: const Icon(Icons.block), label: const Text('Reject')));
+    }
+    // never approved (waiting / rejected / cancelled): the store may delete it. Approved orders: no delete.
+    if (_staff && ['placed', 'rejected', 'cancelled'].contains(_status)) {
+      b.add(TextButton.icon(
+        onPressed: _busy ? null : _delete,
+        style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+        icon: const Icon(Icons.delete_outline),
+        label: const Text('Delete order'),
+      ));
     }
     if (['approved', 'packed', 'dispatched'].contains(_status) && _staff && _changes.isNotEmpty) {
       b.add(FilledButton.tonalIcon(
