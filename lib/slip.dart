@@ -49,9 +49,23 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
   double sent(Map<String, dynamic> l) =>
       l['packed_qty'] != null && n(l['packed_qty']) < n(l['qty']) ? n(l['packed_qty']) : n(l['qty']);
 
-  doc.addPage(pw.Page(
-    pageFormat: slipFormat(printer),
-    build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+  // Thermal printer drivers stop at their paper length (often 297 mm), which cut long orders off.
+  // So the challan is made of pages of at most 270 mm; the printer prints them one after another.
+  final f0 = slipFormat(printer);
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat(f0.width, 270 * PdfPageFormat.mm,
+        marginLeft: f0.marginLeft, marginRight: f0.marginRight, marginTop: f0.marginTop, marginBottom: f0.marginBottom),
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    header: (ctx) => ctx.pageNumber == 1
+        ? pw.SizedBox()
+        : pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 4),
+            child: pw.Text('ORDER #${order['order_no']}  ·  $party  (continued)',
+                textAlign: pw.TextAlign.center, style: st(10))),
+    footer: (ctx) => ctx.pagesCount < 2
+        ? pw.SizedBox()
+        : pw.Text('Page ${ctx.pageNumber} of ${ctx.pagesCount}', textAlign: pw.TextAlign.center, style: st(8.5)),
+    build: (ctx) => [
       if (logo != null) pw.Center(child: pw.Image(logo, width: 88)),
       if (logo != null) pw.SizedBox(height: 2),
       pw.Text(appName.toUpperCase(), textAlign: pw.TextAlign.center, style: st(10)),
@@ -114,7 +128,7 @@ Future<Uint8List> buildSlip(Map<String, dynamic> order, List<Map<String, dynamic
       pw.Divider(height: 7, thickness: 0.5),
       pw.Text('Checked and Verified by - $challanChecker', textAlign: pw.TextAlign.center, style: st(9)),
       pw.Text('Mobile: $challanMobile', textAlign: pw.TextAlign.center, style: st(9)),
-    ]),
+    ],
   ));
   return doc.save();
 }
